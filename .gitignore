@@ -1,0 +1,12 @@
+# Cloudflare Wrangler secrets & local deployment configs (never commit!)
+wrangler.toml
+**/wrangler.toml
+.wrangler/
+.dev.vars
+.dev.vars.*
+
+# Node / tooling
+node_modules/
+*.log
+npm-debug.log*
+.DS_Store

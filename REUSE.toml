@@ -1,0 +1,24 @@
+version = 1
+SPDX-PackageName = "Nexartis Voyager Edge"
+SPDX-PackageSupplier = "Nexartis <security@nexartis.com>"
+SPDX-PackageDownloadLocation = "https://github.com/Nexartis/voyager-edge"
+
+[[annotations]]
+path = [
+    ".github/**",
+    ".gitignore",
+    "CONTRIBUTING.md",
+    "LICENSE",
+    "README.md",
+    "REUSE.toml",
+    "SECURITY.md",
+    "email-ingress/**",
+    "key-directory/**",
+    "mesh-rendezvous/**",
+    "releases-hub/**",
+    "sync-relay/**",
+    "test-open-workers.mjs",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Nexartis"
+SPDX-License-Identifier = "MIT"

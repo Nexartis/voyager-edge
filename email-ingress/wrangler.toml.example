@@ -1,0 +1,36 @@
+# Copy to wrangler.toml (gitignored) and fill in your Cloudflare account, DO, R2, and ML-KEM-768 public key.
+name = "auris-email-ingress-node"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+account_id = "REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID"
+
+[vars]
+AURIS_WORKER_NAME = "auris-email-ingress-node"
+AURIS_OPERATOR_SLUG = "operator"
+AURIS_NODE_DOMAIN = "operator.example.com"
+AURIS_INGRESS_URL = "https://operator.example.com/hooks/email"
+# Operator's FIPS-203 ML-KEM-768 public encapsulation key (SPKI PEM, 1206-byte SPKI DER base64, or 1184-byte raw base64).
+# When valid, every spooled email is sealed in RAM into `voyager.ingress.sealed.v1` before touching DO SQLite or R2.
+AURIS_OPERATOR_MLKEM_PUB = "REPLACE_WITH_OPERATOR_MLKEM768_PUBLIC_KEY"
+# Optional hybrid X25519 public key (32-byte raw base64 or 44-byte SPKI PEM/DER) for ML-KEM-768+X25519 sealing.
+# AURIS_OPERATOR_X25519_PUB = "REPLACE_WITH_OPERATOR_X25519_PUBLIC_KEY"
+
+# Operator-dedicated SQLite-backed Durable Object for zero-eviction hot spool & two-phase /drain -> /ack leases.
+[[durable_objects.bindings]]
+name = "INGRESS_SPOOL_DO"
+class_name = "IngressSpoolDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["IngressSpoolDO"]
+
+# Encrypted cold holding bucket for >64 KiB sealed emails and >14d / >500-item hot-to-cold spillover (up to 10 MiB).
+# Worker enforces a hard guard refusing any unsealed write to INGRESS_COLD_R2.
+[[r2_buckets]]
+binding = "INGRESS_COLD_R2"
+bucket_name = "auris-ingress-cold-holding"
+
+# Optional legacy KV fallback (only needed if INGRESS_SPOOL_DO is not bound).
+# [[kv_namespaces]]
+# binding = "AURIS_SPOOL"
+# id = "REPLACE_WITH_KV_NAMESPACE_ID"

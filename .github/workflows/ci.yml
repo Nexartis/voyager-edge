@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-open-workers:
+    name: Test, Syntax & Cleanliness Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js (24 LTS with node:sqlite + WebCrypto ML-KEM-768)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+
+      - name: Check syntax of all 5 MIT Workers
+        run: |
+          for w in email-ingress sync-relay key-directory mesh-rendezvous releases-hub; do
+            echo "Checking $w/worker.js..."
+            node --check "$w/worker.js"
+          done
+
+      - name: Run zero-dependency open edge worker test suite
+        run: node --test test-open-workers.mjs
+
+      - name: Verify zero secrets, untracked wrangler.toml, or proprietary worker leaks
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # 1. Ensure no wrangler.toml or .dev.vars is tracked in Git
+          if git ls-files | grep -E '(^|/)wrangler\.toml$|(^|/)\.dev\.vars'; then
+            echo "ERROR: Real wrangler.toml or .dev.vars must never be tracked!"
+            exit 1
+          fi
+
+          # 2. Ensure no proprietary control-plane worker directories or references exist
+          FORBIDDEN_RE='actions[-]relay|voyager[-]dispatcher|/home[/]tony'
+          if git grep -i -E "$FORBIDDEN_RE" -- . ':!.github/workflows/ci.yml'; then
+            echo "ERROR: Forbidden internal or proprietary reference detected!"
+            exit 1
+          fi
+
+          # 3. Ensure account_id only ever appears as placeholder in wrangler.toml.example
+          if git grep -n -E 'account_id\s*=' -- . ':!.github/workflows/ci.yml' | grep -v 'REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID'; then
+            echo "ERROR: Real Cloudflare account_id detected!"
+            exit 1
+          fi
+
+          echo "Cleanliness & secret audit PASSED."

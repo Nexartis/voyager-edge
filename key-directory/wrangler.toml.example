@@ -1,0 +1,39 @@
+# Copy to wrangler.toml (gitignored) and fill in your Cloudflare account and KV namespace IDs.
+name = "voyager-key-directory"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+account_id = "REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID"
+
+[vars]
+AURIS_WORKER_NAME = "voyager-key-directory"
+AURIS_PRIMARY_DOMAIN = "operator.example.com"
+AURIS_PUBLIC_ORIGIN = "https://keys.voyager-api.link"
+
+[[kv_namespaces]]
+binding = "AURIS_KEYS_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[[durable_objects.bindings]]
+name = "SECURE_READ_DO"
+class_name = "SecureReadDO"
+
+[[durable_objects.bindings]]
+name = "PREKEY_BUNDLE_DO"
+class_name = "PrekeyBundleDO"
+
+[[durable_objects.bindings]]
+name = "WEBVH_REGISTRY_DO"
+class_name = "WebVhRegistryDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SecureReadDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["PrekeyBundleDO", "WebVhRegistryDO"]
+
+# Optional custom domain route:
+# [[routes]]
+# pattern = "keys.voyager-api.link"
+# custom_domain = true

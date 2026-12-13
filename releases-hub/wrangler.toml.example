@@ -1,0 +1,17 @@
+# Copy to wrangler.toml (gitignored) and fill in your Cloudflare account and KV namespace IDs.
+name = "voyager-releases-hub"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+account_id = "REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID"
+
+[vars]
+AURIS_WORKER_NAME = "voyager-releases-hub"
+
+[[kv_namespaces]]
+binding = "AURIS_RELEASES_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# Optional custom domain route:
+# [[routes]]
+# pattern = "releases.voyager-api.link"
+# custom_domain = true

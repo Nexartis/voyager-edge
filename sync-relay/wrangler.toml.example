@@ -1,0 +1,30 @@
+# Copy to wrangler.toml (gitignored) and fill in your Cloudflare account and KV namespace IDs.
+name = "voyager-sync-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+account_id = "REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID"
+
+[vars]
+AURIS_WORKER_NAME = "voyager-sync-relay"
+AURIS_SYNC_TTL_SEC = "2592000"
+
+[[kv_namespaces]]
+binding = "AURIS_SYNC_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[[durable_objects.bindings]]
+name = "SYNC_VAULT_DO"
+class_name = "SyncVaultDO"
+
+[[durable_objects.bindings]]
+name = "MAILBOX_DO"
+class_name = "MailboxDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SyncVaultDO", "MailboxDO"]
+
+# Optional custom domain route:
+# [[routes]]
+# pattern = "sync.voyager-api.link"
+# custom_domain = true

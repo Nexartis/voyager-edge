@@ -1,0 +1,18 @@
+# Copy to wrangler.toml (gitignored) and fill in your Cloudflare account and KV namespace IDs.
+name = "voyager-mesh-rendezvous"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+account_id = "REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID"
+
+[vars]
+AURIS_WORKER_NAME = "voyager-mesh-rendezvous"
+AURIS_MESH_DEFAULT_TTL_SEC = "600"
+
+[[kv_namespaces]]
+binding = "AURIS_MESH_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# Optional custom domain route:
+# [[routes]]
+# pattern = "mesh.voyager-api.link"
+# custom_domain = true
