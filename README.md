@@ -36,7 +36,7 @@ You own your keys and can move off hosted infrastructure to your own Cloudflare 
    cd email-ingress   # repeat for sync-relay, key-directory, mesh-rendezvous, releases-hub, content-vault
    cp wrangler.toml.example wrangler.toml
    # Fill in your Cloudflare account_id, KV namespace IDs, R2 bucket, and routes in wrangler.toml (gitignored)
-   wrangler secret put AURIS_WEBHOOK_SECRET   # or AURIS_API_SECRET per worker README
+   wrangler secret put AURIS_WEBHOOK_SECRET   # or AURIS_API_SECRET (+ optional AURIS_VAULT_GRANT_SECRET / AURIS_MKA_ROOT_PK for content-vault) per worker README
    CI=true WRANGLER_SEND_METRICS=false wrangler deploy
    ```
 3. **Point your Voyager Suite client** to your own Worker custom domains and verify `GET /health` and `GET /.well-known/voyager-attestation.json`.

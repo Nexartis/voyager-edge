@@ -1,6 +1,6 @@
 # Contributing to Voyager Edge
 
-Thank you for contributing to `Nexartis/voyager-edge`! This repository provides the five MIT-licensed, zero-dependency Cloudflare Workers on the Voyager Suite trust boundary.
+Thank you for contributing to `Nexartis/voyager-edge`! This repository provides the six MIT-licensed, zero-dependency Cloudflare Workers on the Voyager Suite trust boundary.
 
 ## Prerequisites
 
@@ -10,11 +10,11 @@ Thank you for contributing to `Nexartis/voyager-edge`! This repository provides 
 ## Verification Loop
 
 ```bash
-# 1. Run the full zero-dependency test suite (35 tests)
+# 1. Run the full zero-dependency test suite (37 tests)
 node --test test-open-workers.mjs
 
-# 2. Verify syntax of all 5 Workers
-for w in email-ingress sync-relay key-directory mesh-rendezvous releases-hub; do
+# 2. Verify syntax of all 6 Workers
+for w in email-ingress sync-relay key-directory mesh-rendezvous releases-hub content-vault; do
   node --check "$w/worker.js"
 done
 ```
@@ -32,6 +32,6 @@ done
 ## Pull Request Checklist
 
 - [ ] `node --test test-open-workers.mjs` passes 100%
-- [ ] `node --check` passes for all 5 `*/worker.js` files
+- [ ] `node --check` passes for all 6 `*/worker.js` files
 - [ ] New security or protocol behavior includes focused unit/adversarial tests in `test-open-workers.mjs`
 - [ ] No `wrangler.toml`, secrets, or real Cloudflare account/namespace IDs are included
