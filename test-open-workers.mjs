@@ -47,6 +47,12 @@ import keyDirectory, {
 } from "./key-directory/worker.js";
 import meshRendezvous, { MeshRendezvousDO } from "./mesh-rendezvous/worker.js";
 import releasesHub from "./releases-hub/worker.js";
+import contentVault, {
+  ContentVaultDO,
+  computeMerkleRootBytes,
+  verifyMerkleProof,
+  buildScopedChunkR2Key,
+} from "./content-vault/worker.js";
 
 class MockKVNamespace {
   constructor() {
@@ -158,24 +164,44 @@ class MockR2Bucket {
   }
 
   async put(key, value, options = {}) {
-    const text = typeof value === "string" ? value : new TextDecoder().decode(value);
+    const bytes =
+      typeof value === "string"
+        ? new TextEncoder().encode(value)
+        : value instanceof Uint8Array
+          ? new Uint8Array(value)
+          : new Uint8Array(value);
+    const text = typeof value === "string" ? value : new TextDecoder().decode(bytes);
     this.objects.set(String(key), {
+      bytes,
       text,
       customMetadata: options.customMetadata ? { ...options.customMetadata } : {},
     });
   }
 
-  async get(key) {
+  async get(key, options = {}) {
     const entry = this.objects.get(String(key));
     if (!entry) return null;
+    let slice = entry.bytes;
+    if (options && options.range && typeof options.range.offset === "number") {
+      const start = Math.max(0, options.range.offset);
+      const end =
+        typeof options.range.length === "number"
+          ? Math.min(entry.bytes.byteLength, start + options.range.length)
+          : entry.bytes.byteLength;
+      slice = entry.bytes.subarray(start, end);
+    }
     return {
       key: String(key),
+      size: entry.bytes.byteLength,
       customMetadata: { ...entry.customMetadata },
+      async arrayBuffer() {
+        return slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength);
+      },
       async text() {
-        return entry.text;
+        return new TextDecoder().decode(slice);
       },
       async json() {
-        return JSON.parse(entry.text);
+        return JSON.parse(new TextDecoder().decode(slice));
       },
     };
   }
@@ -3953,6 +3979,357 @@ export async function runOpenWorkerTests(test) {
     const extraErr = await rExtra.json();
     assert.equal(extraErr.error, "disallowed_envelope_field");
     assert.equal(extraErr.field, "unexpected_meta");
+  });
+
+  await test("content-vault (BlobObjectV2): Ed25519 PoP v2, 512 KiB per-chunk R2, Merkle proof, VaultGrant 206, 0s revoke & sync_seq catalog", async () => {
+    const mkaPair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+    const devAPair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+    const devBPair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+    const mkaPkB64 = toBase64(new Uint8Array(await crypto.subtle.exportKey("raw", mkaPair.publicKey)));
+    const devAPkB64 = toBase64(new Uint8Array(await crypto.subtle.exportKey("raw", devAPair.publicKey)));
+    const devBPkB64 = toBase64(new Uint8Array(await crypto.subtle.exportKey("raw", devBPair.publicKey)));
+
+    const vaultR2 = new MockR2Bucket();
+    const env = {
+      AURIS_OPERATOR_SLUG: "tony",
+      AURIS_WORKER_NAME: "op-tony-content-vault",
+      AURIS_VAULT_R2_PREFIX: "op_tony_001/",
+      AURIS_MKA_ROOT_PK: mkaPkB64,
+      AURIS_VAULT_GRANT_SECRET: "ephemeral-vault-grant-secret-for-unit-tests-2026",
+      AURIS_VAULT_QUOTA_BYTES: String(2 * 1024 * 1024),
+      CONTENT_VAULT_DO: null,
+      CONTENT_VAULT_R2: vaultR2,
+    };
+    const vaultDo = new MockDurableObjectNamespace(ContentVaultDO, env);
+    env.CONTENT_VAULT_DO = vaultDo;
+
+    async function popRequest(urlStr, { method = "GET", body = null, deviceKid, privateKey, nonce } = {}) {
+      const url = new URL(urlStr);
+      const bodyBytes =
+        body === null || body === undefined
+          ? new Uint8Array(0)
+          : typeof body === "string"
+            ? new TextEncoder().encode(body)
+            : body;
+      const bodyHash = Buffer.from(await crypto.subtle.digest("SHA-256", bodyBytes)).toString("hex");
+      const ts = String(Math.floor(Date.now() / 1000));
+      const useNonce = nonce || `nonce_${nodeCrypto.randomBytes(12).toString("hex")}`;
+      const canonical = `${ts}.${useNonce}.${method.toUpperCase()}.${url.host}${url.pathname}${url.search}.${bodyHash}`;
+      const sig = new Uint8Array(
+        await crypto.subtle.sign({ name: "Ed25519" }, privateKey, new TextEncoder().encode(canonical)),
+      );
+      const headers = {
+        "X-Omarchy-Device-Kid": deviceKid,
+        "X-Omarchy-Timestamp": ts,
+        "X-Omarchy-Nonce": useNonce,
+        "X-Omarchy-Signature": toBase64(sig),
+      };
+      if (typeof body === "string") headers["Content-Type"] = "application/json";
+      return new Request(urlStr, {
+        method,
+        headers,
+        body: method === "GET" || method === "HEAD" ? undefined : bodyBytes,
+      });
+    }
+
+    // 0. Health & attestation + prefix escape guard
+    const healthRes = await contentVault.fetch(new Request("https://vault.tony.op.voyager-api.link/health"), env);
+    assert.equal(healthRes.status, 200);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.do_bound, true);
+    assert.equal(healthJson.r2_bound, true);
+    assert.equal(healthJson.prefix_isolated, true);
+    assert.throws(() => buildScopedChunkR2Key("../evil/", "vb_0123456789", 0), /invalid_vault_r2_prefix/);
+
+    // 1. MKA Root registers Device A & Device B; replay nonce rejected (409)
+    const fixedNonce = "fixed_replay_nonce_1234567890";
+    const regA = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/devices/register", {
+      method: "POST",
+      deviceKid: "mka-root",
+      privateKey: mkaPair.privateKey,
+      nonce: fixedNonce,
+      body: JSON.stringify({ device_kid: "dev-omarchy-01", ed25519_pk_b64: devAPkB64 }),
+    });
+    assert.equal((await contentVault.fetch(regA, env)).status, 201);
+
+    const regAReplay = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/devices/register", {
+      method: "POST",
+      deviceKid: "mka-root",
+      privateKey: mkaPair.privateKey,
+      nonce: fixedNonce,
+      body: JSON.stringify({ device_kid: "dev-omarchy-01", ed25519_pk_b64: devAPkB64 }),
+    });
+    assert.equal((await contentVault.fetch(regAReplay, env)).status, 409, "Replayed PoP nonce must fail 409");
+
+    const regB = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/devices/register", {
+      method: "POST",
+      deviceKid: "mka-root",
+      privateKey: mkaPair.privateKey,
+      body: JSON.stringify({ device_kid: "dev-macos-02", ed25519_pk_b64: devBPkB64 }),
+    });
+    assert.equal((await contentVault.fetch(regB, env)).status, 201);
+
+    // 2. Multi-chunk 512 KiB bundle upload (3 chunks) + server Merkle root verification
+    const chunk0 = nodeCrypto.randomBytes(512 * 1024 + 16);
+    const chunk1 = nodeCrypto.randomBytes(512 * 1024 + 16);
+    const chunk2 = nodeCrypto.randomBytes(12000 + 16);
+    const chunks = [new Uint8Array(chunk0), new Uint8Array(chunk1), new Uint8Array(chunk2)];
+    const leaves = [];
+    for (const c of chunks) {
+      leaves.push(new Uint8Array(await crypto.subtle.digest("SHA-256", c)));
+    }
+    const merkleRoot = Buffer.from(await computeMerkleRootBytes(leaves)).toString("hex");
+    const totalCipherBytes = chunks.reduce((s, c) => s + c.byteLength, 0);
+    const bundleId = "vb_2026_stream_01";
+
+    const initReq = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/bundles/init", {
+      method: "POST",
+      deviceKid: "dev-omarchy-01",
+      privateKey: devAPair.privateKey,
+      body: JSON.stringify({
+        bundle_id: bundleId,
+        vault_scope: "op:tony_001",
+        cipher_suite: "hkdf-sha256+aes-256-gcm-512k",
+        chunk_size_bytes: 524288,
+        total_chunks: 3,
+        total_ciphertext_bytes: totalCipherBytes,
+        ciphertext_merkle_sha256: merkleRoot,
+        manifest_sha256: "a".repeat(64),
+        acl_device_kids: ["dev-omarchy-01", "dev-macos-02"],
+      }),
+    });
+    assert.equal((await contentVault.fetch(initReq, env)).status, 201);
+
+    // Tampered chunk 1 upload causes complete -> 422 merkle_root_mismatch
+    const tampered = new Uint8Array(chunks[1]);
+    tampered[0] ^= 0xff;
+    for (let i = 0; i < 3; i++) {
+      const putReq = await popRequest(`https://vault.tony.op.voyager-api.link/v1/vault/bundles/${bundleId}/chunks/${i}`, {
+        method: "PUT",
+        deviceKid: "dev-omarchy-01",
+        privateKey: devAPair.privateKey,
+        body: i === 1 ? tampered : chunks[i],
+      });
+      assert.equal((await contentVault.fetch(putReq, env)).status, 200);
+    }
+    // Verify R2 keys are tenant-prefixed per-chunk objects
+    assert.equal(vaultR2.has("op_tony_001/vb_2026_stream_01/chunks/00000000"), true);
+    assert.equal(vaultR2.has("op_tony_001/vb_2026_stream_01/chunks/00000002"), true);
+
+    const badComplete = await popRequest(`https://vault.tony.op.voyager-api.link/v1/vault/bundles/${bundleId}/complete`, {
+      method: "POST",
+      deviceKid: "dev-omarchy-01",
+      privateKey: devAPair.privateKey,
+    });
+    const badCompleteRes = await contentVault.fetch(badComplete, env);
+    assert.equal(badCompleteRes.status, 422);
+    assert.equal((await badCompleteRes.json()).error, "merkle_root_mismatch");
+
+    // Re-upload real chunk 1 & complete -> 200 ready
+    const fixChunk1 = await popRequest(`https://vault.tony.op.voyager-api.link/v1/vault/bundles/${bundleId}/chunks/1`, {
+      method: "PUT",
+      deviceKid: "dev-omarchy-01",
+      privateKey: devAPair.privateKey,
+      body: chunks[1],
+    });
+    assert.equal((await contentVault.fetch(fixChunk1, env)).status, 200);
+    const okComplete = await popRequest(`https://vault.tony.op.voyager-api.link/v1/vault/bundles/${bundleId}/complete`, {
+      method: "POST",
+      deviceKid: "dev-omarchy-01",
+      privateKey: devAPair.privateKey,
+    });
+    assert.equal((await contentVault.fetch(okComplete, env)).status, 200);
+
+    // 3. Device B mints VaultGrant, verifies O(log N) Merkle proof, fetches HTTP 206 with exact Content-Range
+    const grantReq = await popRequest(`https://vault.tony.op.voyager-api.link/v1/vault/bundles/${bundleId}/grants`, {
+      method: "POST",
+      deviceKid: "dev-macos-02",
+      privateKey: devBPair.privateKey,
+      body: JSON.stringify({ ttl_sec: 120 }),
+    });
+    const grantRes = await contentVault.fetch(grantReq, env);
+    assert.equal(grantRes.status, 200);
+    const grantJson = await grantRes.json();
+    assert.equal(grantJson.auth_scheme, "VaultGrant");
+
+    // ?grant= query param is hard-rejected (400 query_grant_forbidden)
+    const badQueryRes = await contentVault.fetch(
+      new Request(`https://vault.tony.op.voyager-api.link/v1/vault/bundles/${bundleId}/chunks/2?grant=${grantJson.grant_token}`),
+      env,
+    );
+    assert.equal(badQueryRes.status, 400);
+    assert.equal((await badQueryRes.json()).error, "query_grant_forbidden");
+
+    // Merkle inclusion proof verification for chunk 2
+    const proofRes = await contentVault.fetch(
+      new Request(`https://vault.tony.op.voyager-api.link/v1/vault/bundles/${bundleId}/merkle-proof?chunk=2`, {
+        headers: { Authorization: `VaultGrant ${grantJson.grant_token}` },
+      }),
+      env,
+    );
+    assert.equal(proofRes.status, 200);
+    const proofJson = await proofRes.json();
+    assert.equal(proofJson.root_sha256, merkleRoot);
+    assert.equal(await verifyMerkleProof(proofJson), true);
+
+    // HTTP 206 Partial Content returns exact Content-Range + exact slice bytes
+    const rangeRes = await contentVault.fetch(
+      new Request(`https://vault.tony.op.voyager-api.link/v1/vault/bundles/${bundleId}/chunks/2`, {
+        headers: {
+          Authorization: `VaultGrant ${grantJson.grant_token}`,
+          Range: "bytes=100-355",
+        },
+      }),
+      env,
+    );
+    assert.equal(rangeRes.status, 206);
+    assert.equal(rangeRes.headers.get("Content-Range"), `bytes 100-355/${chunks[2].byteLength}`);
+    assert.equal(rangeRes.headers.get("Content-Length"), "256");
+    const sliced = new Uint8Array(await rangeRes.arrayBuffer());
+    assert.deepEqual(sliced, chunks[2].subarray(100, 356));
+
+    // 4. 0s ACL Revocation immediately blocks existing VaultGrant (403 acl_revoked)
+    const revokeAclReq = await popRequest(`https://vault.tony.op.voyager-api.link/v1/vault/bundles/${bundleId}/acl/revoke`, {
+      method: "POST",
+      deviceKid: "dev-omarchy-01",
+      privateKey: devAPair.privateKey,
+      body: JSON.stringify({ device_kids: ["dev-macos-02"] }),
+    });
+    assert.equal((await contentVault.fetch(revokeAclReq, env)).status, 200);
+
+    const postRevokeRes = await contentVault.fetch(
+      new Request(`https://vault.tony.op.voyager-api.link/v1/vault/bundles/${bundleId}/chunks/2`, {
+        headers: { Authorization: `VaultGrant ${grantJson.grant_token}` },
+      }),
+      env,
+    );
+    assert.equal(postRevokeRes.status, 403);
+    assert.equal((await postRevokeRes.json()).error, "acl_revoked");
+
+    // 5. Monotonic sync_seq padded encrypted catalog + plaintext rejection + sticky tombstones
+    const pad1k = toBase64(nodeCrypto.randomBytes(1024));
+    const nonce12 = toBase64(nodeCrypto.randomBytes(12));
+    const tag16 = toBase64(nodeCrypto.randomBytes(16));
+
+    const badPlainCat = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/catalog/items/item_01", {
+      method: "PUT",
+      deviceKid: "dev-omarchy-01",
+      privateKey: devAPair.privateKey,
+      body: JSON.stringify({
+        schema: "omarchy.vault-catalog-envelope/v1",
+        v: 1,
+        key_epoch: 1,
+        nonce_b64: nonce12,
+        ciphertext_b64: pad1k,
+        tag_b64: tag16,
+        title: "LEAKED_PLAINTEXT",
+      }),
+    });
+    assert.equal((await contentVault.fetch(badPlainCat, env)).status, 400);
+
+    const putCat1 = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/catalog/items/item_01", {
+      method: "PUT",
+      deviceKid: "dev-omarchy-01",
+      privateKey: devAPair.privateKey,
+      body: JSON.stringify({
+        schema: "omarchy.vault-catalog-envelope/v1",
+        v: 1,
+        key_epoch: 1,
+        nonce_b64: nonce12,
+        ciphertext_b64: pad1k,
+        tag_b64: tag16,
+        deleted: false,
+      }),
+    });
+    const rCat1 = await contentVault.fetch(putCat1, env);
+    assert.equal(rCat1.status, 200);
+    assert.equal((await rCat1.json()).sync_seq, 1);
+
+    // Delete item_01 -> tombstone at seq 2; resurrect attempt -> 409 tombstone_sticky
+    const delCat1 = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/catalog/items/item_01", {
+      method: "PUT",
+      deviceKid: "dev-omarchy-01",
+      privateKey: devAPair.privateKey,
+      body: JSON.stringify({
+        schema: "omarchy.vault-catalog-envelope/v1",
+        v: 1,
+        key_epoch: 1,
+        nonce_b64: nonce12,
+        ciphertext_b64: pad1k,
+        tag_b64: tag16,
+        deleted: true,
+      }),
+    });
+    assert.equal((await contentVault.fetch(delCat1, env)).status, 200);
+
+    const resCat1 = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/catalog/items/item_01", {
+      method: "PUT",
+      deviceKid: "dev-omarchy-01",
+      privateKey: devAPair.privateKey,
+      body: JSON.stringify({
+        schema: "omarchy.vault-catalog-envelope/v1",
+        v: 1,
+        key_epoch: 1,
+        nonce_b64: nonce12,
+        ciphertext_b64: pad1k,
+        tag_b64: tag16,
+        deleted: false,
+      }),
+    });
+    assert.equal((await contentVault.fetch(resCat1, env)).status, 409);
+
+    const deltasReq = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/catalog/deltas?since_seq=0", {
+      method: "GET",
+      deviceKid: "dev-omarchy-01",
+      privateKey: devAPair.privateKey,
+    });
+    const deltasJson = await (await contentVault.fetch(deltasReq, env)).json();
+    assert.equal(deltasJson.current_seq, 2);
+    assert.equal(deltasJson.items.length, 1);
+    assert.notEqual(deltasJson.items[0].deleted_at, null);
+
+    // 6. Export snapshot (MKA admin only)
+    const expReq = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/export", {
+      method: "GET",
+      deviceKid: "mka-root",
+      privateKey: mkaPair.privateKey,
+    });
+    const expJson = await (await contentVault.fetch(expReq, env)).json();
+    assert.equal(expJson.schema, "omarchy.content-vault-export/v1");
+    assert.equal(expJson.bundles.length, 1);
+    assert.equal(expJson.catalog.length, 1);
+
+    // 7. Quota enforcement (507) + 0s device revocation
+    const overQuota = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/bundles/init", {
+      method: "POST",
+      deviceKid: "dev-omarchy-01",
+      privateKey: devAPair.privateKey,
+      body: JSON.stringify({
+        bundle_id: "vb_over_quota_01",
+        vault_scope: "op:tony_001",
+        cipher_suite: "hkdf-sha256+aes-256-gcm-512k",
+        chunk_size_bytes: 524288,
+        total_chunks: 10,
+        total_ciphertext_bytes: 5 * 1024 * 1024,
+        ciphertext_merkle_sha256: "b".repeat(64),
+        manifest_sha256: "c".repeat(64),
+      }),
+    });
+    assert.equal((await contentVault.fetch(overQuota, env)).status, 507);
+
+    const revokeDevB = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/devices/dev-macos-02/revoke", {
+      method: "POST",
+      deviceKid: "mka-root",
+      privateKey: mkaPair.privateKey,
+    });
+    assert.equal((await contentVault.fetch(revokeDevB, env)).status, 200);
+
+    const revokedPop = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/devices", {
+      method: "GET",
+      deviceKid: "dev-macos-02",
+      privateKey: devBPair.privateKey,
+    });
+    assert.equal((await contentVault.fetch(revokedPop, env)).status, 403);
   });
 }
 
