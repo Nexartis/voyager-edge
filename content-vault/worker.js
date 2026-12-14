@@ -275,26 +275,48 @@ export async function buildMerkleProof(packedLeaves, totalChunks, targetIndex) {
 }
 
 export async function verifyMerkleProof(proof) {
-  if (!proof || typeof proof !== "object" || !SHA256_HEX_RE.test(proof.leaf_sha256 || "")) {
+  if (
+    !proof ||
+    typeof proof !== "object" ||
+    !SHA256_HEX_RE.test(proof.leaf_sha256 || "") ||
+    !SHA256_HEX_RE.test(proof.root_sha256 || "") ||
+    !Array.isArray(proof.siblings) ||
+    !Number.isInteger(proof.chunk_index) ||
+    !Number.isInteger(proof.total_chunks) ||
+    proof.total_chunks < 1 ||
+    proof.chunk_index < 0 ||
+    proof.chunk_index >= proof.total_chunks
+  ) {
+    return false;
+  }
+  let expectedDepth = 0;
+  let width = proof.total_chunks;
+  while (width > 1) {
+    expectedDepth++;
+    width = Math.ceil(width / 2);
+  }
+  if (proof.siblings.length !== expectedDepth) {
     return false;
   }
   let cur = fromHex(proof.leaf_sha256);
   if (!cur) return false;
-  for (const step of proof.siblings || []) {
-    const sib = fromHex(step.sha256 || "");
+  let idx = proof.chunk_index;
+  for (const step of proof.siblings) {
+    const sib = fromHex(step?.sha256 || "");
     if (!sib || sib.byteLength !== 32) return false;
+    const expectedPos = idx % 2 === 1 ? "left" : "right";
+    if (step.position !== expectedPos) return false;
     const combined = new Uint8Array(65);
     combined[0] = 0x01;
     if (step.position === "left") {
       combined.set(sib, 1);
       combined.set(cur, 33);
-    } else if (step.position === "right") {
+    } else {
       combined.set(cur, 1);
       combined.set(sib, 33);
-    } else {
-      return false;
     }
     cur = await sha256Bytes(combined);
+    idx = Math.floor(idx / 2);
   }
   return toHex(cur) === proof.root_sha256;
 }
@@ -515,8 +537,17 @@ export class ContentVaultDO {
   }
 
   _getUsedBytes() {
-    const row = this.sql.exec("SELECT COALESCE(SUM(byte_length), 0) AS total FROM vault_chunks").toArray()[0];
-    return Number(row?.total || 0);
+    const readyRow = this.sql
+      .exec(
+        "SELECT COALESCE(SUM(c.byte_length), 0) AS total FROM vault_chunks c JOIN vault_bundles b ON b.bundle_id = c.bundle_id WHERE b.status = 'ready'",
+      )
+      .toArray()[0];
+    const uploadingRow = this.sql
+      .exec(
+        "SELECT COALESCE(SUM(total_ciphertext_bytes), 0) AS total FROM vault_bundles WHERE status = 'uploading'",
+      )
+      .toArray()[0];
+    return Number(readyRow?.total || 0) + Number(uploadingRow?.total || 0);
   }
 
   _nextSyncSeq() {
@@ -526,26 +557,28 @@ export class ContentVaultDO {
     return Number(row?.max_seq || 0) + 1;
   }
 
-  _consumeReplayNonce(nonceKey, nowSec) {
+  _consumeReplayNonce(nonceKey, nowSec, tsNum = nowSec) {
     this.sql.exec("DELETE FROM replay_nonces WHERE expires_at <= ?", nowSec);
     const existing = this.sql
       .exec("SELECT 1 AS hit FROM replay_nonces WHERE nonce_key = ? LIMIT 1", nonceKey)
       .toArray();
     if (existing.length > 0) return false;
+    const expiresAt = Math.max(nowSec, tsNum) + REPLAY_WINDOW_SEC + 60;
     this.sql.exec(
       "INSERT INTO replay_nonces (nonce_key, expires_at) VALUES (?, ?)",
       nonceKey,
-      nowSec + NONCE_TTL_SEC,
+      expiresAt,
     );
     return true;
   }
 
-  async _scheduleGcAlarm(nowSec) {
+  async _scheduleGcAlarm(targetSec) {
     try {
       if (this.state?.storage?.setAlarm) {
         const cur = this.state.storage.getAlarm ? await this.state.storage.getAlarm() : null;
-        if (!cur) {
-          await this.state.storage.setAlarm((nowSec + ORPHAN_UPLOAD_TTL_SEC) * 1000);
+        const targetMs = targetSec * 1000;
+        if (!cur || targetMs < cur) {
+          await this.state.storage.setAlarm(targetMs);
         }
       }
     } catch {}
@@ -565,22 +598,45 @@ export class ContentVaultDO {
     for (const row of staleBundles) {
       await this._purgeBundleChunksAndRows(row.bundle_id);
     }
+    // Reschedule follow-up alarm if any uploading bundles or replay nonces remain
+    const nextUpload = this.sql
+      .exec("SELECT MIN(created_at) AS min_ts FROM vault_bundles WHERE status = 'uploading'")
+      .toArray()[0];
+    const nextNonce = this.sql
+      .exec("SELECT MIN(expires_at) AS min_exp FROM replay_nonces")
+      .toArray()[0];
+    const candidates = [];
+    if (nextUpload?.min_ts) candidates.push(Math.max(nowSec + 60, Number(nextUpload.min_ts) + ORPHAN_UPLOAD_TTL_SEC));
+    if (nextNonce?.min_exp) candidates.push(Math.max(nowSec + 60, Number(nextNonce.min_exp)));
+    if (candidates.length > 0 && this.state?.storage?.setAlarm) {
+      await this.state.storage.setAlarm(Math.min(...candidates) * 1000);
+    }
   }
 
   async _purgeBundleChunksAndRows(bundleId) {
     const chunks = this.sql
-      .exec("SELECT r2_key FROM vault_chunks WHERE bundle_id = ?", bundleId)
+      .exec("SELECT chunk_index, r2_key FROM vault_chunks WHERE bundle_id = ?", bundleId)
       .toArray();
-    if (this.env.CONTENT_VAULT_R2) {
-      for (const ch of chunks) {
+    let failedDeletes = 0;
+    for (const ch of chunks) {
+      if (this.env.CONTENT_VAULT_R2) {
         try {
           await this.env.CONTENT_VAULT_R2.delete(ch.r2_key);
-        } catch {}
+        } catch {
+          failedDeletes++;
+          continue;
+        }
       }
+      this.sql.exec(
+        "DELETE FROM vault_chunks WHERE bundle_id = ? AND chunk_index = ?",
+        bundleId,
+        ch.chunk_index,
+      );
     }
-    this.sql.exec("DELETE FROM vault_chunks WHERE bundle_id = ?", bundleId);
-    this.sql.exec("DELETE FROM vault_bundle_acls WHERE bundle_id = ?", bundleId);
-    this.sql.exec("DELETE FROM vault_bundles WHERE bundle_id = ?", bundleId);
+    if (failedDeletes === 0) {
+      this.sql.exec("DELETE FROM vault_bundle_acls WHERE bundle_id = ?", bundleId);
+      this.sql.exec("DELETE FROM vault_bundles WHERE bundle_id = ?", bundleId);
+    }
   }
 
   async _authenticateRequest(request, url, bodyBytes, requireAdmin = false) {
@@ -640,25 +696,29 @@ export class ContentVaultDO {
       if (!valid) {
         return { ok: false, status: 401, error: "invalid_pop_signature" };
       }
-      if (!this._consumeReplayNonce(`pop:${deviceKid}:${nonceHeader}`, nowSec)) {
+      if (!this._consumeReplayNonce(`pop:${deviceKid}:${nonceHeader}`, nowSec, tsNum)) {
         return { ok: false, status: 409, error: "replay_detected" };
       }
       return { ok: true, actorKid: deviceKid, isAdmin };
     }
 
-    // Path 2: Operator HMAC fallback (for initial WfP bootstrap)
+    // Path 2: Operator HMAC fallback (requires X-Auris-Nonce + host/query binding + replay guard)
     const secret = (this.env.AURIS_API_SECRET || "").trim();
     const hTs = request.headers.get("X-Auris-Timestamp") || "";
+    const hNonce = request.headers.get("X-Auris-Nonce") || "";
     const hSig = request.headers.get("X-Auris-Signature") || "";
-    if (secret && /^\d{1,12}$/.test(hTs) && SIG_HEADER_RE.test(hSig)) {
+    if (secret && /^\d{1,12}$/.test(hTs) && NONCE_RE.test(hNonce) && SIG_HEADER_RE.test(hSig)) {
       const tsNum = Number(hTs);
       if (!Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > REPLAY_WINDOW_SEC) {
         return { ok: false, status: 401, error: "stale_timestamp" };
       }
-      const canonical = `${hTs}.${request.method.toUpperCase()}.${url.pathname}.${bodyHash}`;
+      const canonical = `${hTs}.${hNonce}.${request.method.toUpperCase()}.${url.host}${url.pathname}${url.search}.${bodyHash}`;
       const expected = "sha256=" + toHex(await hmacSha256Bytes(secret, canonical));
       if (!timingSafeEqualStrings(hSig.toLowerCase(), expected.toLowerCase())) {
         return { ok: false, status: 401, error: "unauthorized" };
+      }
+      if (!this._consumeReplayNonce(`hmac:${hNonce}`, nowSec, tsNum)) {
+        return { ok: false, status: 409, error: "replay_detected" };
       }
       return { ok: true, actorKid: "operator-hmac", isAdmin: true };
     }
@@ -770,6 +830,10 @@ export class ContentVaultDO {
         rangeReq.kind === "partial" && rawBuf.byteLength === totalLen
           ? rawBuf.subarray(rangeReq.start, rangeReq.end + 1)
           : rawBuf;
+      const expectedLen = rangeReq.kind === "partial" ? rangeReq.length : totalLen;
+      if (outBytes.byteLength !== expectedLen) {
+        return jsonNoStore({ error: "r2_short_read" }, 500);
+      }
       const respHeaders = {
         "Content-Type": "application/octet-stream",
         "Accept-Ranges": "bytes",
@@ -795,7 +859,29 @@ export class ContentVaultDO {
       if (!bundleId || !BUNDLE_ID_RE.test(bundleId) || !Number.isInteger(chunkIndex) || chunkIndex < 0) {
         return jsonNoStore({ error: "invalid_chunk_target" }, 400);
       }
-      const bodyRes = await readBodyBytesWithLimit(request, MAX_CHUNK_SIZE_BYTES + AEAD_TAG_BYTES);
+      // Pre-auth header & bundle precondition check BEFORE buffering up to 16 MiB
+      const hasAuthHeader =
+        Boolean(request.headers.get("X-Omarchy-Signature")) ||
+        Boolean(request.headers.get("X-Auris-Signature"));
+      if (!hasAuthHeader) {
+        return jsonNoStore({ error: "unauthorized" }, 401);
+      }
+      const preBundle = this.sql
+        .exec(
+          "SELECT status, chunk_size_bytes, total_chunks, owner_kid FROM vault_bundles WHERE bundle_id = ? LIMIT 1",
+          bundleId,
+        )
+        .toArray();
+      if (preBundle.length === 0) {
+        return jsonNoStore({ error: "bundle_not_found" }, 404);
+      }
+      if (preBundle[0].status !== "uploading") {
+        return jsonNoStore({ error: "bundle_immutable" }, 409);
+      }
+      if (chunkIndex >= preBundle[0].total_chunks) {
+        return jsonNoStore({ error: "chunk_index_out_of_bounds" }, 400);
+      }
+      const bodyRes = await readBodyBytesWithLimit(request, preBundle[0].chunk_size_bytes + AEAD_TAG_BYTES);
       if (!bodyRes.ok) {
         return jsonNoStore({ error: bodyRes.error, max_bytes: bodyRes.max_bytes }, bodyRes.status);
       }
@@ -806,40 +892,12 @@ export class ContentVaultDO {
       if (!this.env.CONTENT_VAULT_R2) {
         return jsonNoStore({ error: "r2_not_configured" }, 503);
       }
-      const bRows = this.sql
-        .exec(
-          "SELECT status, chunk_size_bytes, total_chunks, owner_kid FROM vault_bundles WHERE bundle_id = ? LIMIT 1",
-          bundleId,
-        )
-        .toArray();
-      if (bRows.length === 0) {
-        return jsonNoStore({ error: "bundle_not_found" }, 404);
-      }
-      const bundle = bRows[0];
-      if (bundle.status !== "uploading") {
-        return jsonNoStore({ error: "bundle_immutable" }, 409);
-      }
-      if (!auth.isAdmin && bundle.owner_kid !== auth.actorKid) {
+      if (!auth.isAdmin && preBundle[0].owner_kid !== auth.actorKid) {
         return jsonNoStore({ error: "forbidden" }, 403);
       }
-      if (chunkIndex >= bundle.total_chunks) {
-        return jsonNoStore({ error: "chunk_index_out_of_bounds" }, 400);
-      }
-      const maxAllowed = bundle.chunk_size_bytes + AEAD_TAG_BYTES;
+      const maxAllowed = preBundle[0].chunk_size_bytes + AEAD_TAG_BYTES;
       if (bodyRes.bytes.byteLength < AEAD_TAG_BYTES || bodyRes.bytes.byteLength > maxAllowed) {
         return jsonNoStore({ error: "invalid_chunk_length", max_bytes: maxAllowed }, 400);
-      }
-      const prevChunk = this.sql
-        .exec(
-          "SELECT byte_length FROM vault_chunks WHERE bundle_id = ? AND chunk_index = ? LIMIT 1",
-          bundleId,
-          chunkIndex,
-        )
-        .toArray();
-      const deltaBytes = bodyRes.bytes.byteLength - Number(prevChunk[0]?.byte_length || 0);
-      const quota = this._getQuotaBytes();
-      if (this._getUsedBytes() + deltaBytes > quota) {
-        return jsonNoStore({ error: "quota_exceeded", quota_bytes: quota }, 507);
       }
       const r2Key = buildScopedChunkR2Key(this.env.AURIS_VAULT_R2_PREFIX, bundleId, chunkIndex);
       const leafSha = toHex(await computeChunkLeafHashBytes(chunkIndex, bodyRes.bytes));
@@ -847,6 +905,16 @@ export class ContentVaultDO {
         httpMetadata: { contentType: "application/octet-stream" },
         customMetadata: { bundle_id: bundleId, chunk_index: String(chunkIndex), sha256: leafSha },
       });
+      // Post-await TOCTOU guard: verify bundle was not deleted or completed concurrently
+      const postBundle = this.sql
+        .exec("SELECT status FROM vault_bundles WHERE bundle_id = ? LIMIT 1", bundleId)
+        .toArray();
+      if (postBundle.length === 0 || postBundle[0].status !== "uploading") {
+        try {
+          await this.env.CONTENT_VAULT_R2.delete(r2Key);
+        } catch {}
+        return jsonNoStore({ error: "bundle_state_changed" }, 409);
+      }
       this.sql.exec(
         `INSERT INTO vault_chunks (bundle_id, chunk_index, r2_key, byte_length, sha256_hex, uploaded_at)
          VALUES (?, ?, ?, ?, ?, ?)
@@ -1012,7 +1080,7 @@ export class ContentVaultDO {
           nowSec,
         );
       }
-      await this._scheduleGcAlarm(nowSec);
+      await this._scheduleGcAlarm(nowSec + ORPHAN_UPLOAD_TTL_SEC);
       return jsonNoStore(
         {
           ok: true,
