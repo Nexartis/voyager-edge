@@ -39,6 +39,7 @@ Unsigned or invalid manifests are rejected with `400 Bad Request`.
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health` | Public | Worker health (`{ ok, service, worker, channels, kv_bound }`) with `HEALTH_HEADERS` |
 | `HEAD` | `/health` | Public | Empty `200 OK` liveness check with `HEALTH_HEADERS` |
+| `GET` | `/.well-known/voyager-attestation.json` | Public | Worker role, operator slug, KV binding telemetry, and `CF_VERSION_METADATA` attestation |
 | `GET` | `/channels/:channel/manifest.json` | Public | Fetch `ML-DSA-65`-signed release manifest (`X-Auris-Telemetry: none`, `Cache-Control: public, max-age=60`) |
 | `PUT` | `/channels/:channel/manifest.json` | HMAC | Publish a signed manifest (`version`, lowercase-normalized `sha256`, `mldsa65_signature`, optional `published_at`) |
 
@@ -47,6 +48,7 @@ Unsigned or invalid manifests are rejected with `400 Bad Request`.
 | Name | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `AURIS_WORKER_NAME` | Var | `voyager-releases-hub` | Worker name reported by `GET /health` |
+| `AURIS_OPERATOR_SLUG` | Var | *(optional)* | Operator slug reported in `/.well-known/voyager-attestation.json` |
 | `AURIS_API_SECRET` | Secret | *(required for `PUT`)* | Shared HMAC-SHA256 API secret |
 | `AURIS_RELEASES_KV` | KV Binding | *(required)* | Cloudflare KV namespace storing channel manifests (`channel:<channel>:manifest`) |
 

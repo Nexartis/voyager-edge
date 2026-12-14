@@ -12,6 +12,14 @@ AURIS_MESH_DEFAULT_TTL_SEC = "600"
 binding = "AURIS_MESH_KV"
 id = "REPLACE_WITH_KV_NAMESPACE_ID"
 
+[[durable_objects.bindings]]
+name = "MESH_RENDEZVOUS_DO"
+class_name = "MeshRendezvousDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MeshRendezvousDO"]
+
 # Optional custom domain route:
 # [[routes]]
 # pattern = "mesh.voyager-api.link"

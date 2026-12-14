@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Auris Voyager Suite — Zero-Dependency Open Edge Workers Test Suite
-// Tests the 5 MIT trust-boundary Workers (email-ingress, sync-relay, key-directory, mesh-rendezvous, releases-hub)
+// Tests the 6 MIT trust-boundary Workers (email-ingress, sync-relay, key-directory, mesh-rendezvous, releases-hub, content-vault)
 // against in-memory KV/R2/SQLite Durable Object mocks and the WebCrypto runtime.
 
 import assert from "node:assert/strict";
@@ -503,9 +503,9 @@ export async function executeWorkerSuite(banner, ...suiteFns) {
 
 export async function runOpenWorkerTests(test) {
   // ---------------------------------------------------------------------------
-  // 1. Health endpoints across all 5 workers
+  // 1. Health endpoints across all 6 workers
   // ---------------------------------------------------------------------------
-  await test("health: all 5 workers respond 200 with ok=true and KV binding status", async () => {
+  await test("health: all 6 workers respond 200 with ok=true and binding status", async () => {
     const cases = [
       {
         worker: emailIngress,
@@ -554,6 +554,22 @@ export async function runOpenWorkerTests(test) {
           assert.equal(j.ok, true);
           assert.equal(j.service, "voyager-releases-hub");
           assert.equal(j.kv_bound, true);
+        },
+      },
+      {
+        worker: contentVault,
+        url: "https://vault.voyager-api.link/health",
+        env: {
+          CONTENT_VAULT_DO: { idFromName: () => "vault:default", get: () => ({ fetch: async () => new Response("ok") }) },
+          CONTENT_VAULT_R2: new MockR2Bucket(),
+          AURIS_VAULT_R2_PREFIX: "op-test/",
+        },
+        check: (j) => {
+          assert.equal(j.ok, true);
+          assert.equal(j.service, "voyager-content-vault");
+          assert.equal(j.do_bound, true);
+          assert.equal(j.r2_bound, true);
+          assert.equal(j.prefix_isolated, true);
         },
       },
     ];
@@ -1715,13 +1731,14 @@ export async function runOpenWorkerTests(test) {
     );
     assert.equal((await peersRes.json()).count, 1);
 
-    // 4. All 5 Workers serve /.well-known/voyager-attestation.json
+    // 4. All 6 Workers serve /.well-known/voyager-attestation.json
     for (const [workerMod, expectedRole] of [
       [emailIngress, "email-ingress"],
       [syncRelay, "sync-relay"],
       [keyDirectory, "key-directory"],
       [meshRendezvous, "mesh-rendezvous"],
       [releasesHub, "releases-hub"],
+      [contentVault, "content-vault"],
     ]) {
       const att = await workerMod.fetch(
         new Request("https://op.voyager-api.link/.well-known/voyager-attestation.json"),
