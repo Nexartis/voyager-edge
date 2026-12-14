@@ -2,9 +2,9 @@
 
 Open-source, MIT-licensed, zero-knowledge trust-boundary Cloudflare Workers for the [Voyager Suite](https://voyagersuite.com).
 
-Every Worker in this repository sits directly on the cryptographic trust boundary between untrusted network traffic and your local [Omarchy](https://github.com/Nexartis/omarchy-kit) workstation. All five Workers are zero-dependency ES modules with SQLite Durable Objects, verifiable cryptographic attestations, and a zero-dependency Node.js test suite (`35` tests).
+Every Worker in this repository sits directly on the cryptographic trust boundary between untrusted network traffic and your local [Omarchy](https://github.com/Nexartis/omarchy-kit) workstation. All six Workers are zero-dependency ES modules with SQLite Durable Objects, verifiable cryptographic attestations, and a zero-dependency Node.js test suite (`36` tests).
 
-## The 5 Trust-Boundary Workers
+## The 6 Trust-Boundary Workers
 
 | Worker | Durable Objects | Storage | Responsibility |
 | :--- | :--- | :--- | :--- |
@@ -13,6 +13,7 @@ Every Worker in this repository sits directly on the cryptographic trust boundar
 | [`key-directory`](./key-directory/) | `WebVhRegistryDO`, `PrekeyBundleDO`, `SecureReadDO` | SQLite DO + KV fallback | `did:web` mirror, hash-chained Ed25519 `did:webvh` v2 verifiable history with fail-closed deactivation, atomic single-consume SPK/OPK prekey claims, WKD/MTA-STS, and zero-knowledge Secure Read Links (`/r/:id` with fragment-only `#k=` key). |
 | [`mesh-rendezvous`](./mesh-rendezvous/) | `MeshRendezvousDO` | SQLite DO + KV fallback | Ephemeral WireGuard + Rosenpass fleet peer discovery (`wg_pubkey`, `rosenpass_kem_pk_sha256`, validated endpoints, 100-peer cap, automatic Alarm TTL expiry). |
 | [`releases-hub`](./releases-hub/) | — | KV (`AURIS_RELEASES_KV`) | Telemetry-free (`X-Auris-Telemetry: none`), `ML-DSA-65`-signed release manifest distribution (`stable`, `beta`, `nightly`). |
+| [`content-vault`](./content-vault/) | `ContentVaultDO` | SQLite DO + R2 (`CONTENT_VAULT_R2`) | Sovereign verifiable `BlobObjectV2` store with 512 KiB per-chunk R2 objects, server-verified binary SHA-256 Merkle proofs (`/merkle-proof`), `Authorization: VaultGrant` with 0s DO revocation, HTTP `206` range reads, monotonic `sync_seq` padded encrypted catalog deltas, and `eu`/`fedramp` DO jurisdiction enforcement. |
 
 ## Zero-Knowledge & Post-Quantum Architecture
 
@@ -20,6 +21,7 @@ Every Worker in this repository sits directly on the cryptographic trust boundar
 - **Zero-Eviction Holding & Two-Phase Commit (`IngressSpoolDO` + `INGRESS_COLD_R2`):** Sealed items `<= 64 KiB` live hot in `IngressSpoolDO`; items `> 64 KiB`, older than 14 days, or beyond 500 hot items spill cleanly into R2 with zero destructive eviction. `POST /drain` grants a time-limited lease; `POST /ack` purges DO + R2 only after the local SQLCipher database commits.
 - **Ciphertext-Only Sync & Blind-Relay Mailboxes (`SyncVaultDO` & `MailboxDO`):** `sync-relay` enforces strict ciphertext envelopes and rejects any `plaintext` or nested `plaintext` field (`400`). Pairwise `/v2/mailboxes/:id/envelopes` enforce a strict field allowlist (`omarchy.relay-envelope/v1` + optional lowercase 64-hex `wire_digest`), separate `put_mac_key` vs `pop_mac_key` authentication, and replay-protected nonces.
 - **Verifiable Identity & Race-Free Prekeys (`WebVhRegistryDO` & `PrekeyBundleDO`):** `did:webvh` log updates validate cryptographic hash chains and `Ed25519` `aurisProof` signatures directly in the Worker; revocation atomically propagates to `PrekeyBundleDO` and fails closed with `409 did_deactivated`. One-Time Prekey claims pop atomically inside SQLite DO storage with Signed Prekey fallback.
+- **Sovereign Verifiable Content Vault (`ContentVaultDO` / `BlobObjectV2`):** Stores per-chunk R2 objects under an immutable tenant prefix (`AURIS_VAULT_R2_PREFIX`) with server-verified SHA-256 Merkle trees, Ed25519 PoP v2 + HMAC replay defense, `Authorization: VaultGrant` headers (no `?grant=` query tokens) with instant DO revocation, spec-compliant HTTP `206 Partial Content`, 24h orphan upload GC, padded encrypted catalog sync (`sync_seq`), and `CONTENT_VAULT_DO.jurisdiction(j)` enforcement when `AURIS_DO_JURISDICTION` is `eu` or `fedramp`.
 - **Fail-Closed Auth & Hardened Headers:** Privileged routes verify constant-time HMAC-SHA256 (`crypto.subtle.timingSafeEqual`) within a 300-second replay window before buffering request bodies, reject malformed percent-encoding (`400`), enforce strict body size caps (`413`), and emit `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, and `Strict-Transport-Security`.
 - **Honest Runtime Attestation:** `GET /.well-known/voyager-attestation.json` exposes exact storage backend, Durable Object jurisdiction, ML-KEM-768 sealing readiness, and `CF_VERSION_METADATA` for client verification.
 
@@ -29,9 +31,9 @@ You own your keys and can move off hosted infrastructure to your own Cloudflare 
 
 1. **Export existing encrypted state (1-Click Eject):**
    - Call `GET /export?cursor=<key>&limit=100` (HMAC-signed) on your hosted `email-ingress` (`IngressSpoolDO`) and `sync-relay` (`SyncVaultDO`) instances to paginate all sealed/encrypted records (cold R2 items are hydrated automatically as sealed envelopes).
-2. **Deploy any or all 5 Workers to your own Cloudflare account:**
+2. **Deploy any or all 6 Workers to your own Cloudflare account:**
    ```bash
-   cd email-ingress   # repeat for sync-relay, key-directory, mesh-rendezvous, releases-hub
+   cd email-ingress   # repeat for sync-relay, key-directory, mesh-rendezvous, releases-hub, content-vault
    cp wrangler.toml.example wrangler.toml
    # Fill in your Cloudflare account_id, KV namespace IDs, R2 bucket, and routes in wrangler.toml (gitignored)
    wrangler secret put AURIS_WEBHOOK_SECRET   # or AURIS_API_SECRET per worker README
@@ -50,11 +52,11 @@ See each Worker's `README.md` and `wrangler.toml.example` for exact bindings, Du
 Requires Node.js `>= 24.7` (for built-in `node:sqlite` and WebCrypto `ML-KEM-768` `decapsulateBits`). Zero `npm install` required:
 
 ```bash
-# Run the full 35-test open edge worker suite
+# Run the full 36-test open edge worker suite
 node --test test-open-workers.mjs
 
-# Syntax-check all 5 Workers
-for w in email-ingress sync-relay key-directory mesh-rendezvous releases-hub; do
+# Syntax-check all 6 Workers
+for w in email-ingress sync-relay key-directory mesh-rendezvous releases-hub content-vault; do
   node --check "$w/worker.js"
 done
 ```
