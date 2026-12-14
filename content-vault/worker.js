@@ -301,11 +301,22 @@ export async function verifyMerkleProof(proof) {
   let cur = fromHex(proof.leaf_sha256);
   if (!cur) return false;
   let idx = proof.chunk_index;
+  let levelWidth = proof.total_chunks;
   for (const step of proof.siblings) {
     const sib = fromHex(step?.sha256 || "");
     if (!sib || sib.byteLength !== 32) return false;
     const expectedPos = idx % 2 === 1 ? "left" : "right";
     if (step.position !== expectedPos) return false;
+    if (idx % 2 === 0 && idx === levelWidth - 1) {
+      let same = true;
+      for (let i = 0; i < 32; i++) {
+        if (sib[i] !== cur[i]) {
+          same = false;
+          break;
+        }
+      }
+      if (!same) return false;
+    }
     const combined = new Uint8Array(65);
     combined[0] = 0x01;
     if (step.position === "left") {
@@ -317,6 +328,7 @@ export async function verifyMerkleProof(proof) {
     }
     cur = await sha256Bytes(combined);
     idx = Math.floor(idx / 2);
+    levelWidth = Math.ceil(levelWidth / 2);
   }
   return toHex(cur) === proof.root_sha256;
 }

@@ -2,7 +2,7 @@
 
 Open-source, MIT-licensed, zero-knowledge trust-boundary Cloudflare Workers for the [Voyager Suite](https://voyagersuite.com).
 
-Every Worker in this repository sits directly on the cryptographic trust boundary between untrusted network traffic and your local [Omarchy](https://github.com/Nexartis/omarchy-kit) workstation. All six Workers are zero-dependency ES modules with SQLite Durable Objects, verifiable cryptographic attestations, and a zero-dependency Node.js test suite (`36` tests).
+Every Worker in this repository sits directly on the cryptographic trust boundary between untrusted network traffic and your local [Omarchy](https://github.com/Nexartis/omarchy-kit) workstation. All six Workers are zero-dependency ES modules with SQLite Durable Objects, verifiable cryptographic attestations, and a zero-dependency Node.js test suite (`37` tests).
 
 ## The 6 Trust-Boundary Workers
 
@@ -13,7 +13,7 @@ Every Worker in this repository sits directly on the cryptographic trust boundar
 | [`key-directory`](./key-directory/) | `WebVhRegistryDO`, `PrekeyBundleDO`, `SecureReadDO` | SQLite DO + KV fallback | `did:web` mirror, hash-chained Ed25519 `did:webvh` v2 verifiable history with fail-closed deactivation, atomic single-consume SPK/OPK prekey claims, WKD/MTA-STS, and zero-knowledge Secure Read Links (`/r/:id` with fragment-only `#k=` key). |
 | [`mesh-rendezvous`](./mesh-rendezvous/) | `MeshRendezvousDO` | SQLite DO + KV fallback | Ephemeral WireGuard + Rosenpass fleet peer discovery (`wg_pubkey`, `rosenpass_kem_pk_sha256`, validated endpoints, 100-peer cap, automatic Alarm TTL expiry). |
 | [`releases-hub`](./releases-hub/) | — | KV (`AURIS_RELEASES_KV`) | Telemetry-free (`X-Auris-Telemetry: none`), `ML-DSA-65`-signed release manifest distribution (`stable`, `beta`, `nightly`). |
-| [`content-vault`](./content-vault/) | `ContentVaultDO` | SQLite DO + R2 (`CONTENT_VAULT_R2`) | Sovereign verifiable `BlobObjectV2` store with 512 KiB per-chunk R2 objects, server-verified binary SHA-256 Merkle proofs (`/merkle-proof`), `Authorization: VaultGrant` with 0s DO revocation, HTTP `206` range reads, monotonic `sync_seq` padded encrypted catalog deltas, and `eu`/`fedramp` DO jurisdiction enforcement. |
+| [`content-vault`](./content-vault/) | `ContentVaultDO` | SQLite DO + R2 (`CONTENT_VAULT_R2`) | Sovereign verifiable `BlobObjectV2` store with 512 KiB per-chunk R2 objects, server-verified binary SHA-256 Merkle proofs (`/merkle-proof`), Ed25519 PoP v2 + HMAC replay defense, `Authorization: VaultGrant` with 0s DO revocation, HTTP `206` range reads, monotonic `sync_seq` padded encrypted catalog deltas, and `eu`/`fedramp` DO jurisdiction enforcement. |
 
 ## Zero-Knowledge & Post-Quantum Architecture
 
@@ -52,7 +52,7 @@ See each Worker's `README.md` and `wrangler.toml.example` for exact bindings, Du
 Requires Node.js `>= 24.7` (for built-in `node:sqlite` and WebCrypto `ML-KEM-768` `decapsulateBits`). Zero `npm install` required:
 
 ```bash
-# Run the full 36-test open edge worker suite
+# Run the full 37-test open edge worker suite
 node --test test-open-workers.mjs
 
 # Syntax-check all 6 Workers

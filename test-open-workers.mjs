@@ -49,6 +49,7 @@ import meshRendezvous, { MeshRendezvousDO } from "./mesh-rendezvous/worker.js";
 import releasesHub from "./releases-hub/worker.js";
 import contentVault, {
   ContentVaultDO,
+  buildMerkleProof,
   computeChunkLeafHashBytes,
   computeMerkleRootBytes,
   verifyMerkleProof,
@@ -4331,6 +4332,127 @@ export async function runOpenWorkerTests(test) {
       privateKey: devBPair.privateKey,
     });
     assert.equal((await contentVault.fetch(revokedPop, env)).status, 403);
+  });
+
+  await test("content-vault: Merkle odd-tail width equivocation and HTTP 416 range rejection", async () => {
+    const leaves = [];
+    for (let i = 0; i < 4; i++) {
+      leaves.push(await computeChunkLeafHashBytes(i, new Uint8Array([i, i + 1, i + 2, i + 3])));
+    }
+    const packed = new Uint8Array(4 * 32);
+    leaves.forEach((leaf, idx) => packed.set(leaf, idx * 32));
+    const validProof = await buildMerkleProof(packed, 4, 2);
+    assert.equal(await verifyMerkleProof(validProof), true);
+    assert.equal(await verifyMerkleProof({ ...validProof, total_chunks: 3 }), false);
+
+    const mkaPair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+    const devPair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+    const mkaPkB64 = toBase64(new Uint8Array(await crypto.subtle.exportKey("raw", mkaPair.publicKey)));
+    const devPkB64 = toBase64(new Uint8Array(await crypto.subtle.exportKey("raw", devPair.publicKey)));
+    const vaultR2 = new MockR2Bucket();
+    const env = {
+      AURIS_OPERATOR_SLUG: "tony",
+      AURIS_WORKER_NAME: "op-tony-content-vault",
+      AURIS_VAULT_R2_PREFIX: "op_tony_001/",
+      AURIS_MKA_ROOT_PK: mkaPkB64,
+      AURIS_VAULT_GRANT_SECRET: "ephemeral-vault-grant-secret-for-unit-tests-2026",
+      AURIS_VAULT_QUOTA_BYTES: String(2 * 1024 * 1024),
+      CONTENT_VAULT_DO: null,
+      CONTENT_VAULT_R2: vaultR2,
+    };
+    env.CONTENT_VAULT_DO = new MockDurableObjectNamespace(ContentVaultDO, env);
+
+    async function popRequest(urlStr, { method = "GET", body = null, deviceKid, privateKey, nonce } = {}) {
+      const url = new URL(urlStr);
+      const bodyBytes =
+        body === null || body === undefined
+          ? new Uint8Array(0)
+          : typeof body === "string"
+            ? new TextEncoder().encode(body)
+            : body;
+      const bodyHash = Buffer.from(await crypto.subtle.digest("SHA-256", bodyBytes)).toString("hex");
+      const ts = String(Math.floor(Date.now() / 1000));
+      const usedNonce = nonce || nodeCrypto.randomBytes(12).toString("hex");
+      const transcript = `${ts}.${usedNonce}.${method.toUpperCase()}.${url.host}${url.pathname}${url.search}.${bodyHash}`;
+      const sigBuf = await crypto.subtle.sign("Ed25519", privateKey, new TextEncoder().encode(transcript));
+      return new Request(urlStr, {
+        method,
+        headers: {
+          "Content-Type": bodyBytes.length > 0 && typeof body === "string" ? "application/json" : "application/octet-stream",
+          "X-Omarchy-Device-Kid": deviceKid,
+          "X-Omarchy-Timestamp": ts,
+          "X-Omarchy-Nonce": usedNonce,
+          "X-Omarchy-Signature": toBase64(new Uint8Array(sigBuf)),
+        },
+        body: method === "GET" || method === "HEAD" ? undefined : bodyBytes,
+      });
+    }
+
+    const regReq = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/devices/register", {
+      method: "POST",
+      deviceKid: "mka-root",
+      privateKey: mkaPair.privateKey,
+      body: JSON.stringify({ device_kid: "dev-range-01", ed25519_pk_b64: devPkB64, label: "range" }),
+    });
+    assert.equal((await contentVault.fetch(regReq, env)).status, 201);
+
+    const chunk0 = new Uint8Array(64).fill(0x41);
+    const merkle0 = Buffer.from(await computeMerkleRootBytes([await computeChunkLeafHashBytes(0, chunk0)])).toString("hex");
+    const initReq = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/bundles/init", {
+      method: "POST",
+      deviceKid: "dev-range-01",
+      privateKey: devPair.privateKey,
+      body: JSON.stringify({
+        bundle_id: "vb_range_test_01",
+        vault_scope: "op:tony_001",
+        cipher_suite: "hkdf-sha256+aes-256-gcm-512k",
+        chunk_size_bytes: 65536,
+        total_chunks: 1,
+        total_ciphertext_bytes: chunk0.byteLength,
+        ciphertext_merkle_sha256: merkle0,
+        manifest_sha256: "d".repeat(64),
+      }),
+    });
+    assert.equal((await contentVault.fetch(initReq, env)).status, 201);
+
+    const putChunkReq = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/bundles/vb_range_test_01/chunks/0", {
+      method: "PUT",
+      deviceKid: "dev-range-01",
+      privateKey: devPair.privateKey,
+      body: chunk0,
+    });
+    assert.equal((await contentVault.fetch(putChunkReq, env)).status, 200);
+
+    const completeReq = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/bundles/vb_range_test_01/complete", {
+      method: "POST",
+      deviceKid: "dev-range-01",
+      privateKey: devPair.privateKey,
+      body: "{}",
+    });
+    assert.equal((await contentVault.fetch(completeReq, env)).status, 200);
+
+    const grantReq = await popRequest("https://vault.tony.op.voyager-api.link/v1/vault/bundles/vb_range_test_01/grants", {
+      method: "POST",
+      deviceKid: "dev-range-01",
+      privateKey: devPair.privateKey,
+      body: JSON.stringify({ ttl_sec: 120 }),
+    });
+    const grantRes = await contentVault.fetch(grantReq, env);
+    assert.equal(grantRes.status, 200);
+    const { grant_token: grantToken } = await grantRes.json();
+
+    const unsatRange = await contentVault.fetch(
+      new Request("https://vault.tony.op.voyager-api.link/v1/vault/bundles/vb_range_test_01/chunks/0", {
+        method: "GET",
+        headers: {
+          Authorization: `VaultGrant ${grantToken}`,
+          Range: "bytes=999-1200",
+        },
+      }),
+      env,
+    );
+    assert.equal(unsatRange.status, 416);
+    assert.equal(unsatRange.headers.get("Content-Range"), "bytes */64");
   });
 }
 
