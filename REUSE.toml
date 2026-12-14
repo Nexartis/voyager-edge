@@ -12,6 +12,7 @@ path = [
     "README.md",
     "REUSE.toml",
     "SECURITY.md",
+    "content-vault/**",
     "email-ingress/**",
     "key-directory/**",
     "mesh-rendezvous/**",
