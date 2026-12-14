@@ -188,10 +188,23 @@ async function verifyEd25519Signature(rawPubKey32, messageBytes, sigBytes64) {
 }
 
 /**
- * Canonical binary SHA-256 Merkle tree matching OmarchyKit::Crypto & @nexartis/vault-wire:
- *   - 1 leaf -> leaf hash itself
- *   - >1 leaves -> SHA-256(left || right), duplicating odd trailing node at each level
+ * Domain-separated binary SHA-256 Merkle tree matching OmarchyKit::Crypto & @nexartis/vault-wire:
+ *   - Leaf: SHA-256(0x00 || le64(chunkIdx) || ciphertext_with_tag)
+ *   - Node: SHA-256(0x01 || left32 || right32) (odd trailing node duplicated per level)
+ *   - Single leaf: root === leaf hash
  */
+export async function computeChunkLeafHashBytes(chunkIndex, chunkBytes) {
+  if (!Number.isInteger(chunkIndex) || chunkIndex < 0) {
+    throw new Error("merkle_invalid_chunk_index");
+  }
+  const buf = new Uint8Array(1 + 8 + chunkBytes.byteLength);
+  buf[0] = 0x00;
+  const dv = new DataView(buf.buffer, buf.byteOffset + 1, 8);
+  dv.setBigUint64(0, BigInt(chunkIndex), true);
+  buf.set(chunkBytes, 9);
+  return sha256Bytes(buf);
+}
+
 export async function computeMerkleRootBytes(leaves) {
   if (!Array.isArray(leaves) || leaves.length === 0) {
     throw new Error("merkle_empty_leaves");
@@ -207,9 +220,10 @@ export async function computeMerkleRootBytes(leaves) {
     for (let i = 0; i < level.length; i += 2) {
       const left = level[i];
       const right = i + 1 < level.length ? level[i + 1] : left;
-      const combined = new Uint8Array(64);
-      combined.set(left, 0);
-      combined.set(right, 32);
+      const combined = new Uint8Array(65);
+      combined[0] = 0x01;
+      combined.set(left, 1);
+      combined.set(right, 33);
       next.push(await sha256Bytes(combined));
     }
     level = next;
@@ -242,9 +256,10 @@ export async function buildMerkleProof(packedLeaves, totalChunks, targetIndex) {
     for (let i = 0; i < level.length; i += 2) {
       const left = level[i];
       const right = i + 1 < level.length ? level[i + 1] : left;
-      const combined = new Uint8Array(64);
-      combined.set(left, 0);
-      combined.set(right, 32);
+      const combined = new Uint8Array(65);
+      combined[0] = 0x01;
+      combined.set(left, 1);
+      combined.set(right, 33);
       next.push(await sha256Bytes(combined));
     }
     level = next;
@@ -268,13 +283,14 @@ export async function verifyMerkleProof(proof) {
   for (const step of proof.siblings || []) {
     const sib = fromHex(step.sha256 || "");
     if (!sib || sib.byteLength !== 32) return false;
-    const combined = new Uint8Array(64);
+    const combined = new Uint8Array(65);
+    combined[0] = 0x01;
     if (step.position === "left") {
-      combined.set(sib, 0);
-      combined.set(cur, 32);
+      combined.set(sib, 1);
+      combined.set(cur, 33);
     } else if (step.position === "right") {
-      combined.set(cur, 0);
-      combined.set(sib, 32);
+      combined.set(cur, 1);
+      combined.set(sib, 33);
     } else {
       return false;
     }
@@ -826,7 +842,7 @@ export class ContentVaultDO {
         return jsonNoStore({ error: "quota_exceeded", quota_bytes: quota }, 507);
       }
       const r2Key = buildScopedChunkR2Key(this.env.AURIS_VAULT_R2_PREFIX, bundleId, chunkIndex);
-      const leafSha = await sha256Hex(bodyRes.bytes);
+      const leafSha = toHex(await computeChunkLeafHashBytes(chunkIndex, bodyRes.bytes));
       await this.env.CONTENT_VAULT_R2.put(r2Key, bodyRes.bytes, {
         httpMetadata: { contentType: "application/octet-stream" },
         customMetadata: { bundle_id: bundleId, chunk_index: String(chunkIndex), sha256: leafSha },

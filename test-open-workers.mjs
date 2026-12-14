@@ -49,6 +49,7 @@ import meshRendezvous, { MeshRendezvousDO } from "./mesh-rendezvous/worker.js";
 import releasesHub from "./releases-hub/worker.js";
 import contentVault, {
   ContentVaultDO,
+  computeChunkLeafHashBytes,
   computeMerkleRootBytes,
   verifyMerkleProof,
   buildScopedChunkR2Key,
@@ -4075,8 +4076,8 @@ export async function runOpenWorkerTests(test) {
     const chunk2 = nodeCrypto.randomBytes(12000 + 16);
     const chunks = [new Uint8Array(chunk0), new Uint8Array(chunk1), new Uint8Array(chunk2)];
     const leaves = [];
-    for (const c of chunks) {
-      leaves.push(new Uint8Array(await crypto.subtle.digest("SHA-256", c)));
+    for (let i = 0; i < chunks.length; i++) {
+      leaves.push(await computeChunkLeafHashBytes(i, chunks[i]));
     }
     const merkleRoot = Buffer.from(await computeMerkleRootBytes(leaves)).toString("hex");
     const totalCipherBytes = chunks.reduce((s, c) => s + c.byteLength, 0);
