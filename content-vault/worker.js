@@ -1639,8 +1639,13 @@ export default {
     }
 
     const doName = `vault:${(env.AURIS_OPERATOR_SLUG || "default").trim().toLowerCase()}`;
-    const id = env.CONTENT_VAULT_DO.idFromName(doName);
-    const stub = env.CONTENT_VAULT_DO.get(id);
+    const j = String(env.AURIS_DO_JURISDICTION || "default");
+    const ns =
+      (j === "eu" || j === "fedramp") && typeof env.CONTENT_VAULT_DO.jurisdiction === "function"
+        ? env.CONTENT_VAULT_DO.jurisdiction(j)
+        : env.CONTENT_VAULT_DO;
+    const id = ns.idFromName(doName);
+    const stub = ns.get(id);
     return stub.fetch(request);
   },
 };
