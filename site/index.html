@@ -1,0 +1,358 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#090b10" />
+		<title>Voyager Edge (v1.2.0) — Zero-Knowledge MIT Trust-Boundary Workers</title>
+		<meta
+			name="description"
+			content="Voyager Edge (Nexartis/voyager-edge): 6 MIT-licensed, zero-dependency, zero-knowledge Cloudflare Workers with SQLite Durable Objects, FIPS-203 ML-KEM-768 RAM sealing, ContentVaultDO Merkle proofs, 0s VaultGrant revocation, and 1-Click Eject."
+		/>
+		<meta property="og:title" content="Voyager Edge — Zero-Knowledge MIT Trust-Boundary Workers" />
+		<meta
+			property="og:description"
+			content="Six verifiable MIT Cloudflare Workers (email-ingress, sync-relay, key-directory, mesh-rendezvous, releases-hub, content-vault) protecting the blind edge for Voyager Suite and OmarchyKit."
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:url" content="https://nexartis.github.io/voyager-edge/" />
+		<link rel="canonical" href="https://nexartis.github.io/voyager-edge/" />
+		<link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+		<link rel="stylesheet" href="./styles.css" />
+	</head>
+	<body>
+		<a class="sr-only" href="#main">Skip to content</a>
+
+		<header class="nav">
+			<div class="container nav__inner">
+				<a class="nav__brand" href="./">
+					<svg width="20" height="20" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+						<rect width="32" height="32" rx="7" fill="#151b28" />
+						<path d="M9 10L16 23L23 10" stroke="#58c7dc" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+						<circle cx="16" cy="10" r="2.2" fill="#8b7dff" />
+					</svg>
+					<span>Voyager Edge</span>
+					<span class="nav__slug">v1.2.0 · MIT</span>
+				</a>
+
+				<nav class="nav__links" aria-label="Primary">
+					<a href="#workers">6 Workers</a>
+					<a href="#proof">Trust Boundary</a>
+					<a href="#eject">Self-Host &amp; Eject</a>
+					<a href="https://voyager-api.link" target="_blank" rel="noopener noreferrer">Live Hub ↗</a>
+					<a href="https://voyagersuite.com" target="_blank" rel="noopener noreferrer">Voyager Suite ↗</a>
+				</nav>
+
+				<a
+					class="btn btn--secondary btn--sm"
+					href="https://github.com/Nexartis/voyager-edge"
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					GitHub ↗
+				</a>
+			</div>
+		</header>
+
+		<main id="main">
+			<section class="hero">
+				<div class="container hero__grid">
+					<div>
+						<div class="meta-row">
+							<span class="badge badge--cyan">6 MIT Workers</span>
+							<span class="badge badge--indigo">Zero Dependencies</span>
+							<span class="badge badge--emerald">37 Node Tests · 1-Click Eject</span>
+						</div>
+						<h1 class="hero__title">Zero-knowledge trust-boundary Workers you can inspect and eject anytime.</h1>
+						<p class="hero__lead">
+							<strong>Voyager Edge</strong> puts every piece of untrusted ingress, offline email holding, ciphertext delta sync, verifiable <code>did:webvh</code> identity, WireGuard+Rosenpass rendezvous, signed releases, and chunked encrypted vault storage in six auditable, MIT-licensed Cloudflare Workers.
+						</p>
+						<div class="hero__ctas">
+							<a class="btn btn--primary" href="#eject">Self-Host Quickstart</a>
+							<a class="btn btn--secondary" href="https://github.com/Nexartis/voyager-edge" target="_blank" rel="noopener noreferrer">GitHub Repo ↗</a>
+							<a class="btn btn--secondary" href="https://voyager-api.link" target="_blank" rel="noopener noreferrer">Live Status (voyager-api.link) ↗</a>
+							<a class="btn btn--secondary" href="https://voyagersuite.com" target="_blank" rel="noopener noreferrer">Voyager Suite ↗</a>
+						</div>
+					</div>
+
+					<aside class="diagram-card" aria-label="Blind Trust Boundary Architecture">
+						<div class="diagram-card__head">
+							<span>CRYPTOGRAPHIC TRUST BOUNDARY</span>
+							<span>zero-knowledge at rest</span>
+						</div>
+						<div class="diagram-rows">
+							<div class="diagram-node">
+								<strong>Untrusted Network</strong>
+								<span>SMTP · HTTPS · WebSocket · Peer Rendezvous</span>
+							</div>
+							<div class="diagram-node diagram-node--boundary">
+								<strong>6 MIT Edge Workers</strong>
+								<span>ML-KEM-768 RAM Seal · Ciphertext-Only DO/R2 · PoP v2</span>
+							</div>
+							<div class="diagram-node">
+								<strong>TLS 1.3 X25519MLKEM768</strong>
+								<span>Outbound-Only Tunnel · Constant-Time HMAC · VaultGrant</span>
+							</div>
+							<div class="diagram-node">
+								<strong>Local Workstation</strong>
+								<span>OmarchyKit · aurisd · omarchy-rocks · SQLCipher 0600</span>
+							</div>
+						</div>
+					</aside>
+				</div>
+			</section>
+
+			<section class="section" id="workers">
+				<div class="container">
+					<div class="section__head">
+						<div>
+							<h2 class="section__title">Six Open Trust-Boundary Workers</h2>
+							<p class="section__lead">
+								Zero external npm dependencies at runtime. Each Worker isolates operator state in SQLite Durable Objects and R2 with fail-closed validation and honest runtime attestation at <code>/.well-known/voyager-attestation.json</code>.
+							</p>
+						</div>
+						<a class="text-link" href="https://github.com/Nexartis/voyager-edge/blob/main/README.md" target="_blank" rel="noopener noreferrer">Read Full Spec in README ↗</a>
+					</div>
+
+					<div class="grid-3">
+						<article class="card">
+							<div class="card__top">
+								<h3 class="card__title">1. email-ingress</h3>
+								<span class="badge badge--cyan">IngressSpoolDO + R2</span>
+							</div>
+							<div class="card__host">ingress.voyager-api.link</div>
+							<p class="card__desc">
+								Forwards inbound Cloudflare Email Routing payloads over TLS 1.3 or seals in Worker RAM with FIPS-203 <code>ML-KEM-768</code> (+ optional <code>X25519</code>) before writing to disk.
+							</p>
+							<ul class="bullet-list">
+								<li>Zero-eviction hot-to-cold R2 spill (up to 10 MiB sealed)</li>
+								<li>Two-phase lease <code>POST /drain</code> &rarr; <code>POST /ack</code> purge</li>
+								<li>Hibernatable WebSocket push (<code>/ws</code>) &amp; <code>/export</code></li>
+							</ul>
+							<div class="card__footer">
+								<span><code>voyager.ingress.sealed.v1</code></span>
+								<a class="text-link" href="https://github.com/Nexartis/voyager-edge/tree/main/email-ingress" target="_blank" rel="noopener noreferrer">Source ↗</a>
+							</div>
+						</article>
+
+						<article class="card">
+							<div class="card__top">
+								<h3 class="card__title">2. sync-relay</h3>
+								<span class="badge badge--cyan">SyncVaultDO + MailboxDO</span>
+							</div>
+							<div class="card__host">sync.voyager-api.link</div>
+							<p class="card__desc">
+								Ciphertext-only WAL delta relay (<code>enc:v1</code>, <code>ML-KEM-768</code>, <code>ML-KEM-1024</code>) and directed pairwise blind-relay mailboxes with strict anti-plaintext enforcement.
+							</p>
+							<ul class="bullet-list">
+								<li>Rejects any cleartext or nested <code>plaintext</code> field (<code>400</code>)</li>
+								<li>Split-direction Put/Pop HMAC + 600s SQLite anti-replay nonces</li>
+								<li>Strict <code>omarchy.relay-envelope/v1</code> allowlist</li>
+							</ul>
+							<div class="card__footer">
+								<span><code>omarchy.relay-envelope/v1</code></span>
+								<a class="text-link" href="https://github.com/Nexartis/voyager-edge/tree/main/sync-relay" target="_blank" rel="noopener noreferrer">Source ↗</a>
+							</div>
+						</article>
+
+						<article class="card">
+							<div class="card__top">
+								<h3 class="card__title">3. key-directory</h3>
+								<span class="badge badge--indigo">WebVh + Prekey + SecureRead</span>
+							</div>
+							<div class="card__host">keys.voyager-api.link</div>
+							<p class="card__desc">
+								Publishes <code>did:web</code> mirrors, hash-chained Ed25519 <code>did:webvh</code> v2 identity logs, atomic SPK/OPK prekeys, WKD/MTA-STS, and fragment-only Secure Read Links.
+							</p>
+							<ul class="bullet-list">
+								<li>Single-consume OPK claims with SPK fallback inside SQLite DO</li>
+								<li>Fail-closed <code>409 did_deactivated</code> propagation on revoke</li>
+								<li><code>/r/:id</code> decrypts in browser via fragment-only <code>#k=</code></li>
+							</ul>
+							<div class="card__footer">
+								<span><code>did:webvh</code> v2</span>
+								<a class="text-link" href="https://github.com/Nexartis/voyager-edge/tree/main/key-directory" target="_blank" rel="noopener noreferrer">Source ↗</a>
+							</div>
+						</article>
+
+						<article class="card">
+							<div class="card__top">
+								<h3 class="card__title">4. mesh-rendezvous</h3>
+								<span class="badge badge--indigo">MeshRendezvousDO</span>
+							</div>
+							<div class="card__host">mesh.voyager-api.link</div>
+							<p class="card__desc">
+								Authenticated WireGuard and Rosenpass ML-KEM fleet peer discovery with strict key validation and automatic Durable Object Alarm expiry.
+							</p>
+							<ul class="bullet-list">
+								<li>Validates <code>wg_pubkey</code>, <code>rosenpass_kem_pk_sha256</code>, endpoints</li>
+								<li>100-peer cap and bounded TTL (<code>60..3600s</code>)</li>
+								<li>Instant <code>DELETE /peers/:machineId</code> peer revocation</li>
+							</ul>
+							<div class="card__footer">
+								<span>WireGuard + Rosenpass</span>
+								<a class="text-link" href="https://github.com/Nexartis/voyager-edge/tree/main/mesh-rendezvous" target="_blank" rel="noopener noreferrer">Source ↗</a>
+							</div>
+						</article>
+
+						<article class="card">
+							<div class="card__top">
+								<h3 class="card__title">5. releases-hub</h3>
+								<span class="badge badge--emerald">AURIS_RELEASES_KV</span>
+							</div>
+							<div class="card__host">releases.voyager-api.link</div>
+							<p class="card__desc">
+								Telemetry-free release manifest distribution serving <code>ML-DSA-65</code>-signed manifests across <code>stable</code>, <code>beta</code>, and <code>nightly</code> channels.
+							</p>
+							<ul class="bullet-list">
+								<li>Emits <code>X-Auris-Telemetry: none</code> on all manifest fetches</li>
+								<li>Enforces lowercase SHA-256 + <code>mldsa65_signature</code> on write</li>
+								<li>Verified offline by C++20 <code>auris-core release-check</code></li>
+							</ul>
+							<div class="card__footer">
+								<span><code>ML-DSA-65</code> signed</span>
+								<a class="text-link" href="https://github.com/Nexartis/voyager-edge/tree/main/releases-hub" target="_blank" rel="noopener noreferrer">Source ↗</a>
+							</div>
+						</article>
+
+						<article class="card">
+							<div class="card__top">
+								<h3 class="card__title">6. content-vault</h3>
+								<span class="badge badge--emerald">ContentVaultDO + R2</span>
+							</div>
+							<div class="card__host">vault.voyager-api.link</div>
+							<p class="card__desc">
+								Sovereign verifiable <code>BlobObjectV2</code> store with 512 KiB per-chunk R2 objects, odd-tail binary SHA-256 Merkle trees, PoP v2 auth, and padded encrypted catalog sync.
+							</p>
+							<ul class="bullet-list">
+								<li>Server-verified <code>O(log N)</code> <code>/merkle-proof?chunk=</code> &amp; HTTP <code>206</code> reads</li>
+								<li><code>Authorization: VaultGrant</code> with 0s DO epoch revocation</li>
+								<li>Enforces <code>CONTENT_VAULT_DO.jurisdiction(j)</code> for <code>eu</code> / <code>fedramp</code></li>
+							</ul>
+							<div class="card__footer">
+								<span><code>BlobObjectV2</code> · 0s revoke</span>
+								<a class="text-link" href="https://github.com/Nexartis/voyager-edge/tree/main/content-vault" target="_blank" rel="noopener noreferrer">Source ↗</a>
+							</div>
+						</article>
+					</div>
+				</div>
+			</section>
+
+			<section class="section" id="proof">
+				<div class="container">
+					<div class="section__head">
+						<div>
+							<h2 class="section__title">Verifiable Open Trust Boundary vs. Managed Sovereign Plane</h2>
+							<p class="section__lead">
+								Separating the 6 MIT trust-boundary workers from the commercial operator productivity tier means you can audit every cryptographic byte path — and run 100% on your own Cloudflare account whenever you choose.
+							</p>
+						</div>
+					</div>
+
+					<div class="proof-grid">
+						<div class="proof-stat">
+							<div class="proof-stat__num">37 / 37</div>
+							<div class="proof-stat__label">Zero-dep Node 24+ tests (<code>node:sqlite</code> + WebCrypto <code>ML-KEM-768</code>)</div>
+						</div>
+						<div class="proof-stat">
+							<div class="proof-stat__num">8 / 8</div>
+							<div class="proof-stat__label">Cross-language C++20 ↔ TS PQC &amp; Merkle vectors in <a class="text-link" href="https://nexartis.github.io/omarchy-kit/" target="_blank" rel="noopener noreferrer">OmarchyKit</a></div>
+						</div>
+						<div class="proof-stat">
+							<div class="proof-stat__num">0 sec</div>
+							<div class="proof-stat__label">Durable Object revocation latency for <code>VaultGrant</code> &amp; device keys</div>
+						</div>
+						<div class="proof-stat">
+							<div class="proof-stat__num">eu / fedramp</div>
+							<div class="proof-stat__label">Runtime Durable Object residency lock via <code>AURIS_DO_JURISDICTION</code></div>
+						</div>
+					</div>
+
+					<div class="split-2">
+						<article class="card">
+							<span class="badge badge--cyan">Open Trust Boundary (MIT)</span>
+							<h3 class="card__title">This Repository (`Nexartis/voyager-edge`)</h3>
+							<ul class="bullet-list">
+								<li>All 6 edge workers handling ciphertext, keys, prekeys, peer rendezvous, signed manifests, and <code>ContentVaultDO</code> storage</li>
+								<li>Self-hostable with <code>wrangler deploy</code> on any free or paid Cloudflare Workers account</li>
+								<li>Honest telemetry &amp; runtime proof at <code>/.well-known/voyager-attestation.json</code></li>
+								<li>Paginated <code>GET /export</code> endpoints across <code>email-ingress</code>, <code>sync-relay</code>, and <code>content-vault</code></li>
+							</ul>
+						</article>
+
+						<article class="card">
+							<span class="badge badge--indigo">Managed Convenience</span>
+							<h3 class="card__title">Voyager Suite (<a class="text-link" href="https://voyagersuite.com" target="_blank" rel="noopener noreferrer">voyagersuite.com</a>)</h3>
+							<ul class="bullet-list">
+								<li>Multi-node fleet operations, hosted DNS/routing provisioning, and bare-metal Stalwart mail relay</li>
+								<li>Commercial workstation desk, 13 out-of-process adapters, 37-tool MCP, and Auris voice co-pilot</li>
+								<li>Enterprise M-of-N Machine Key Authority (MKA) governance &amp; recovery quorum</li>
+								<li>Live edge health probes published openly at <a class="text-link" href="https://voyager-api.link" target="_blank" rel="noopener noreferrer">voyager-api.link</a></li>
+							</ul>
+						</article>
+					</div>
+				</div>
+			</section>
+
+			<section class="section" id="eject">
+				<div class="container split-2">
+					<div>
+						<h2 class="section__title">Self-Host, Verify &amp; 1-Click Eject</h2>
+						<p class="section__lead">
+							Clone, verify all 37 cryptographic and Durable Object tests locally with Node 24.7+, deploy any Worker to your own Cloudflare account, and probe live attestations in seconds.
+						</p>
+						<div class="card" style="margin-top: 18px;">
+							<h3 class="card__title">Runtime Endpoints to Check After Deploy</h3>
+							<ul class="bullet-list">
+								<li><code>GET /health</code> — JSON binding status + strict security headers</li>
+								<li><code>GET /.well-known/voyager-attestation.json</code> — ML-KEM readiness, DO jurisdiction &amp; <code>CF_VERSION_METADATA</code></li>
+								<li><code>GET /export?cursor=&amp;limit=100</code> — Signed 1-Click Eject export (or <code>GET /v1/vault/export</code>)</li>
+							</ul>
+						</div>
+					</div>
+
+					<div class="code-card">
+						<div class="code-card__head">
+							<span>Run 37 Tests Locally (Zero npm install)</span>
+							<button type="button" class="text-btn" data-copy-target="cmd-test">Copy</button>
+						</div>
+						<pre id="cmd-test"><code>git clone https://github.com/Nexartis/voyager-edge.git
+cd voyager-edge
+node --test test-open-workers.mjs</code></pre>
+
+						<div class="code-card__head" style="border-top: 1px solid var(--border);">
+							<span>Deploy Worker &amp; Verify Attestation</span>
+							<button type="button" class="text-btn" data-copy-target="cmd-deploy">Copy</button>
+						</div>
+						<pre id="cmd-deploy"><code>cd content-vault   # or email-ingress, sync-relay, key-directory, mesh-rendezvous, releases-hub
+cp wrangler.toml.example wrangler.toml
+wrangler secret put AURIS_API_SECRET
+CI=true WRANGLER_SEND_METRICS=false wrangler deploy
+
+curl -fsSL https://&lt;your-worker-host&gt;/.well-known/voyager-attestation.json</code></pre>
+					</div>
+				</div>
+			</section>
+		</main>
+
+		<footer class="footer">
+			<div class="container footer__inner">
+				<p>
+					Voyager Edge (<code>Nexartis/voyager-edge</code>) — MIT Open Source by <a href="https://nexartis.com" target="_blank" rel="noopener noreferrer">Nexartis LLC</a>
+				</p>
+				<div class="footer__links">
+					<a href="https://github.com/Nexartis/voyager-edge" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+					<a href="https://voyagersuite.com" target="_blank" rel="noopener noreferrer">Voyager Suite ↗</a>
+					<a href="https://voyager-api.link" target="_blank" rel="noopener noreferrer">Live Edge Hub ↗</a>
+					<a href="https://nexartis.github.io/omarchy-kit/" target="_blank" rel="noopener noreferrer">OmarchyKit ↗</a>
+					<a href="https://nexartis.github.io/omarchy-rocks/" target="_blank" rel="noopener noreferrer">Omarchy Rocks ↗</a>
+					<a href="https://nexartis.ai" target="_blank" rel="noopener noreferrer">Nexartis.ai ↗</a>
+					<a href="https://nexartis.github.io/" target="_blank" rel="noopener noreferrer">Nexartis OSS ↗</a>
+				</div>
+			</div>
+		</footer>
+
+		<script src="./app.js" defer></script>
+	</body>
+</html>

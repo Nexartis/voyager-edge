@@ -17,6 +17,7 @@ path = [
     "key-directory/**",
     "mesh-rendezvous/**",
     "releases-hub/**",
+    "site/**",
     "sync-relay/**",
     "test-open-workers.mjs",
 ]

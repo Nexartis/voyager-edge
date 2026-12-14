@@ -1,6 +1,6 @@
 # Voyager Edge (`Nexartis/voyager-edge`)
 
-Open-source, MIT-licensed, zero-knowledge trust-boundary Cloudflare Workers for the [Voyager Suite](https://voyagersuite.com).
+Open-source, MIT-licensed, zero-knowledge trust-boundary Cloudflare Workers for the [Voyager Suite](https://voyagersuite.com) ([Interactive Showcase](https://nexartis.github.io/voyager-edge/) · [Live Edge Hub](https://voyager-api.link/)).
 
 Every Worker in this repository sits directly on the cryptographic trust boundary between untrusted network traffic and your local [Omarchy](https://github.com/Nexartis/omarchy-kit) workstation. All six Workers are zero-dependency ES modules with SQLite Durable Objects, verifiable cryptographic attestations, and a zero-dependency Node.js test suite (`37` tests).
 
@@ -63,8 +63,11 @@ done
 
 ## Related Projects
 
+- [Voyager Edge Showcase](https://nexartis.github.io/voyager-edge/) & [Voyager API Hub](https://voyager-api.link) — Interactive documentation and live edge status
 - [Voyager Suite](https://voyagersuite.com) — Post-quantum local-first communication & workstation suite
-- [`Nexartis/omarchy-kit`](https://github.com/Nexartis/omarchy-kit) — MIT-licensed C++20 / Qt 6 foundational libraries, `OmarchyKit::Crypto`, and `omarchy-meshd`
+- [`Nexartis/omarchy-kit`](https://github.com/Nexartis/omarchy-kit) ([Showcase](https://nexartis.github.io/omarchy-kit/)) — MIT-licensed C++20 / Qt 6 foundational libraries, `OmarchyKit::Crypto`, and `omarchy-meshd`
+- [`Nexartis/omarchy-rocks`](https://github.com/Nexartis/omarchy-rocks) ([Showcase](https://nexartis.github.io/omarchy-rocks/)) — Native Linux Wayland broadcast & vault player using `BlobObjectV2` and RAM-only `VaultStreamProxy`
+- [Nexartis Cognition](https://nexartis.ai) — Open-source research, provenance ledger, and systems map
 
 ## License
 

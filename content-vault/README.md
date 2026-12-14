@@ -55,6 +55,28 @@ Sovereign Verifiable Encrypted Blob & Catalog Plane (`ContentVaultDO` + R2 `CONT
 | `CONTENT_VAULT_DO` | SQLite DO Binding | *(required)* | `ContentVaultDO` SQLite Durable Object namespace |
 | `CONTENT_VAULT_R2` | R2 Binding | *(required)* | R2 bucket storing encrypted chunks under `AURIS_VAULT_R2_PREFIX` |
 
+## Quick Verification & Bundle Flow
+
+```bash
+# Public health & runtime attestation (verifies ContentVaultDO, R2 binding, prefix isolation, DO jurisdiction)
+curl -fsSL https://vault.voyager-api.link/health | jq .
+curl -fsSL https://vault.voyager-api.link/.well-known/voyager-attestation.json | jq .
+
+# BlobObjectV2 lifecycle (signed via Ed25519 PoP v2 X-Omarchy-* or admin X-Auris-* HMAC):
+# 1. Initialize bundle quota & chunked upload:
+#    POST /v1/vault/bundles/init
+# 2. Upload encrypted 512 KiB chunks to R2 prefix:
+#    PUT  /v1/vault/bundles/:bundleId/chunks/0
+# 3. Commit & verify SHA-256 Merkle root (odd-tail leaf duplication):
+#    POST /v1/vault/bundles/:bundleId/complete
+# 4. Stream encrypted chunks & verify O(log N) Merkle proofs with a revocable grant:
+#    GET  /v1/vault/bundles/:bundleId/merkle-proof?chunk=0 \
+#         -H "Authorization: VaultGrant <token>"
+#    GET  /v1/vault/bundles/:bundleId/chunks/0 \
+#         -H "Authorization: VaultGrant <token>" \
+#         -H "Range: bytes=0-65535"
+```
+
 ## Deployment
 ```bash
 cp wrangler.toml.example wrangler.toml

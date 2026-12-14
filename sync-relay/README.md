@@ -63,6 +63,22 @@ wrangler secret put AURIS_API_SECRET
 CI=true WRANGLER_SEND_METRICS=false wrangler deploy
 ```
 
+## Quick Verification
+
+```bash
+# Public health & honest runtime attestation
+curl -fsSL https://sync.voyager-api.link/health | jq .
+curl -fsSL https://sync.voyager-api.link/.well-known/voyager-attestation.json | jq .
+
+# Signed 1-Click Eject export (canonical: "${ts}.GET./export.")
+TS=$(date +%s)
+SIG=$(printf '%s.GET./export.' "$TS" | openssl dgst -sha256 -hmac "$AURIS_API_SECRET" -hex | awk '{print $NF}')
+curl -fsSL \
+  -H "X-Auris-Timestamp: $TS" \
+  -H "X-Auris-Signature: sha256=$SIG" \
+  "https://sync.voyager-api.link/export?limit=100" | jq .
+```
+
 ## License
 
 MIT License — Copyright (c) 2026 Nexartis LLC. See [LICENSE](./LICENSE).

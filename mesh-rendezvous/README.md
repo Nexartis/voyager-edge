@@ -56,6 +56,25 @@ wrangler secret put AURIS_API_SECRET
 CI=true WRANGLER_SEND_METRICS=false wrangler deploy
 ```
 
+## Quick Verification
+
+```bash
+# Public health & runtime attestation
+curl -fsSL https://mesh.voyager-api.link/health | jq .
+curl -fsSL https://mesh.voyager-api.link/.well-known/voyager-attestation.json | jq .
+
+# Example peer registration payload (signed with "${ts}.POST./peers/workstation-01.${body}")
+cat <<'JSON'
+{
+  "domain": "workstation-01.voyagersuite.com",
+  "wg_pubkey": "<base64-wireguard-public-key>",
+  "rosenpass_kem_pk_sha256": "<64-hex-sha256-of-rosenpass-kem-pk>",
+  "endpoints": ["203.0.113.10:51820"],
+  "ttl_sec": 600
+}
+JSON
+```
+
 ## License
 
 MIT License — Copyright (c) 2026 Nexartis LLC. See [LICENSE](./LICENSE).
