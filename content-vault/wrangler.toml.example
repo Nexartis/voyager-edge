@@ -1,0 +1,27 @@
+# Copy to wrangler.toml (gitignored) and fill in your Cloudflare account and R2 bucket details.
+name = "voyager-content-vault"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+account_id = "REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID"
+
+[vars]
+AURIS_OPERATOR_SLUG = "default"
+AURIS_VAULT_R2_PREFIX = "vault/default/"
+AURIS_DO_JURISDICTION = "default"
+
+[[r2_buckets]]
+binding = "CONTENT_VAULT_R2"
+bucket_name = "REPLACE_WITH_CONTENT_VAULT_R2_BUCKET"
+
+[[durable_objects.bindings]]
+name = "CONTENT_VAULT_DO"
+class_name = "ContentVaultDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ContentVaultDO"]
+
+# Optional custom domain route:
+# [[routes]]
+# pattern = "vault.example.voyager-api.link"
+# custom_domain = true

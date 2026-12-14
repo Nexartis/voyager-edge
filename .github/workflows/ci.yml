@@ -25,9 +25,9 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Check syntax of all 5 MIT Workers
+      - name: Check syntax of all 6 MIT Workers
         run: |
-          for w in email-ingress sync-relay key-directory mesh-rendezvous releases-hub; do
+          for w in email-ingress sync-relay key-directory mesh-rendezvous releases-hub content-vault; do
             echo "Checking $w/worker.js..."
             node --check "$w/worker.js"
           done
