@@ -13,7 +13,7 @@
 
 ## Supported Versions
 
-Security fixes are applied to the latest release tag and `main`.
+Security fixes are applied to the latest release tag and `prod`.
 
 ## Reporting a Vulnerability
 
