@@ -3,7 +3,7 @@ name: Deploy Showcase Site (GitHub Pages)
 
 on:
   push:
-    branches: [main]
+    branches: [prod]
     paths:
       - 'site/**'
       - '.github/workflows/pages.yml'
