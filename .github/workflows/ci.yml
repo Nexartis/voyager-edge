@@ -4,7 +4,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [prod]
+    branches: [dev, prod]
     tags: ["v*"]
 
 permissions:
